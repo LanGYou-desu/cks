@@ -1,98 +1,78 @@
-#include"allfunc.h"
+#include "allfunc.h"
 
-SHHEAD* init_shelflist()
+SHHEAD* init_shelflist(void)
 {
     SHHEAD *hp = (SHHEAD*)malloc(sizeof(SHHEAD));
+    if (hp == NULL)
+    {
+        CloseSVGA();
+        printf("Memory allocation failed for SHHEAD!\n");
+        exit(1);
+    }
     hp->head = NULL;
     hp->length = 3;
     return hp;
 }
 
-SHHEAD* create_shelflist(SHHEAD* hp,int *item)
+SHHEAD* create_shelflist(SHHEAD* hp, int *item)
 {
-    int i;
+    int i, r, c;
     SHNODE *p, *prev = NULL;
+    (void)item;
 
-    // 为每个节点分配内存并初始化
+    if (hp == NULL) return NULL;
+
     for (i = 0; i < hp->length; i++)
     {
-        p = (SHNODE*)malloc(sizeof(SHNODE)); // 分配新节点
-        if (p == NULL) {
-            printf("内存分配失败！\n");
+        p = (SHNODE*)malloc(sizeof(SHNODE));
+        if (p == NULL)
+        {
+            CloseSVGA();
+            printf("Memory allocation failed for SHNODE!\n");
             exit(1);
         }
 
-        // 初始化节点数据
         p->shelf.type = i + 1;
-
-        p->shelf.x=shelfpoint[i].x;
-        p->shelf.y=shelfpoint[i].y;
-
+        p->shelf.x = shelfpoint[i].x;
+        p->shelf.y = shelfpoint[i].y;
         p->shelf.num = 0;
-
-        p->shelf.item[0][0] = 0;
-        p->shelf.item[0][1] = 0;
-        p->shelf.item[0][2] = 0;
-        p->shelf.item[0][3] = 0;
-        p->shelf.item[0][4] = 0;
-        p->shelf.item[1][0] = 0;
-        p->shelf.item[1][1] = 0;
-        p->shelf.item[1][2] = 0;
-        p->shelf.item[1][3] = 0;
-        p->shelf.item[1][4] = 0;
-
+        for (r = 0; r < 2; r++)
+            for (c = 0; c < 5; c++)
+                p->shelf.item[r][c] = 0;
         p->next = NULL;
 
-        if (i == 0) 
-        {
-            // 第一个节点作为头节点
+        if (i == 0)
             hp->head = p;
-        } 
-        else 
-        {
-            // 将前一个节点的 next 指向当前节点
+        else
             prev->next = p;
-        }
-
-        // 更新 prev 指针
         prev = p;
     }
-
     return hp;
 }
 
-void reset_shelf(SHHEAD* hp,int *item)
+void reset_shelf(SHHEAD* hp, int *item)
 {
-    SHNODE *p = hp->head;
-    int i = 0;
+    SHNODE *p;
+    int r, c;
+    (void)item;
 
-    while (p != NULL) 
+    if (hp == NULL) return;
+    p = hp->head;
+    while (p != NULL)
     {
-        //重置货架上的物品数量
         p->shelf.num = 0;
-        //重置货架上的物品
-        p->shelf.item[0][0] = 0;
-        p->shelf.item[0][1] = 0;
-        p->shelf.item[0][2] = 0;
-        p->shelf.item[0][3] = 0;
-        p->shelf.item[0][4] = 0;
-        p->shelf.item[1][0] = 0;
-        p->shelf.item[1][1] = 0;
-        p->shelf.item[1][2] = 0;
-        p->shelf.item[1][3] = 0;
-        p->shelf.item[1][4] = 0;
-
-        i++;
+        for (r = 0; r < 2; r++)
+            for (c = 0; c < 5; c++)
+                p->shelf.item[r][c] = 0;
         p = p->next;
     }
 }
 
 void free_shelf(SHHEAD *hp)
 {
-    SHNODE *p = hp->head,*q;
-
+    SHNODE *p, *q;
     if (hp == NULL) return;
-
+    p = hp->head;
     while (p != NULL)
     {
         q = p->next;

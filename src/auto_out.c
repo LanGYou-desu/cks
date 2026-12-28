@@ -1,370 +1,235 @@
-#include"allfunc.h"
-
-int auto_out(int *flag,int *item,ROHEAD *rohp,SHHEAD *shhp)
-{
-    int i;
-    int key;
-    int enter_flag = 0;
-    int select_flag = 0;
-    Robot *robot = NULL;
-
-    for(i=0;i<3;i++)
-    {
-        statistics_out[i]=statistics_out[i]+item[i];
-    }
-
-    mouse_off(&mouse);
-    draw_auto_out(rohp);
-    mouse_on(mouse);
-
-    init_item(item,shhp);
-
-    while(1)
-    {
-        mouse_show(&mouse);
-        key=0;
-        if(kbhit())
-        {
-            key=getch();
-        }
-        if(key==0X0D&&enter_flag==0)//回车键
-        {
-
-            enter_flag = 1;
-            robot = createRoboList(rohp);
-            turn_list(rohp, robot);
-            path_out(robot, rohp->length, item, shhp);
-            turn_list_back(rohp, robot);
-            draw_auto_in(rohp);
-        }
-
-        if(mouse.x>=924&&mouse.y<=50&&select_flag==0)
-        {
-            select_flag=1;
-            draw_selecter();
-        }
-        else if(!(mouse.x>=924&&mouse.y<=250)&&select_flag==1)
-        {
-            select_flag=0;
-            bar1(923,0,1024,250,0XFFFF);
-            draw_mock_select();
-        }
-
-        if(select_flag==1)
-        {
-            if(mouse_press(924,0,1024,50)==1)
-            {
-                draw_auto_out(rohp);
-                reset_shelf(shhp, item);
-                init_item(item,shhp);
-                robot = createRoboList(rohp);
-                turn_list(rohp, robot);
-                path_out(robot, rohp->length, item, shhp);
-                turn_list_back(rohp, robot);
-                draw_auto_in(rohp);
-            }
-            else if(mouse_press(924,50,1024,100)==1)
-            {
-                draw_trace(rohp->length);
-            }
-            else if(mouse_press(924,100,1024,150)==1)
-            {
-                draw_auto_in(rohp);
-                reset_shelf(shhp, item);
-                init_item(item,shhp);
-                watchMockout(rohp->length,10,item);
-                draw_auto_in(rohp);
-            }
-            else if(mouse_press(924,150,1024,200)==1)
-            {
-                draw_auto_in(rohp);
-                reset_shelf(shhp, item);
-                init_item(item,shhp);
-                watchMockout(rohp->length,1,item);
-                draw_auto_in(rohp);
-            }
-            else if(mouse_press(924,200,1024,250)==1)
-            {
-                quick_charge(rohp);
-                prt_hz24(464,620,"充电完毕！",0X0000,"HZK\\Hzk24h");
-                delay(500);
-                bar1(464,620,900,650,0XFFFF);
-            }
-        }
-
-        if(mouse_press(0,0,100,50)==1)
-        {
-            if(timestep%3==0&&timestep!=0)
-            {
-                timestep=1;
-            }
-            timestep++;
-            update_report(rohp->length, item, robot, 1, 1);
-
-            *flag=7;
-            turn_list_back(rohp, robot);
-            freeRoboList(robot);
-            freeRoboList(robotlist);
-            return 0;
-        }
-    }
-}
-
-void path_out(Robot *robot, int robonum, int *item, SHHEAD *shhp) 
-{
-    /*============= 变量声明 =============*/
-    int i, j, k;      \
-    int key;                 
-    int original_stock[3];          // 初始库存备份 [类型1-3]
-    int remaining_stock[3];         // 货架剩余库存
-    int delivered_items[3] = {0};   // 已出库货物计数
-    int available_types[3];         // 可出库货物类型
-    int temp_item[3];               // 临时货物类型缓存
-    int num_available;              // 可出库类型数量
-    int completion_flag;            // 完成标志
-    int selected_type;              // 随机选择的货物类型
-    int random_exit;                // 随机出口选择
-    Robot *p = NULL;                // 机器人链表指针
-
-    /*============= 初始化阶段 =============*/
-    mouse_off(&mouse);              // 隐藏鼠标光标
-    robotlist = robot;              // 绑定全局机器人列表
-
-    // 初始化库存状态（item[0]-item[2]对应类型1-3的库存）
-    for(i = 0; i < 3; i++) 
-    {
-        original_stock[i] = item[i];
-        remaining_stock[i] = item[i];
-    }
-
-    /*============= 主工作循环 =============*/
-    while(1) 
-    {
-        key = 0;
-        if(kbhit())
-        {
-            key=getch();
-        }
-        if(key == 0X1B) // ESC键退出
-        {
-            break;
-        }
-
-        /*-- 阶段1：检查完成条件 --*/
-        completion_flag = 1;
-        for(i = 0; i < 3; i++) 
-        {
-            if(delivered_items[i] < original_stock[i]) 
-            {
-                completion_flag = 0;
-                break;
-            }
-        }
-        if(completion_flag) 
-        {
-            break;
-        }
-
-        /*-- 阶段2：任务分配 --*/
-        k = 0;
-        p = robot;
-        while(p != NULL) 
-        {
-            /* 生成可出库货物类型列表 */
-            num_available = 0;
-            for(j = 0; j < 3; j++) 
-            {
-                if(remaining_stock[j] > 0) 
-                {
-                    available_types[num_available++] = j;
-                }
-            }
-            if(num_available == 0) break;
-
-            /* 执行随机分配 */
-            selected_type = available_types[rand() % num_available];
-            remaining_stock[selected_type]--;    // 减少库存
-            temp_item[k] = selected_type + 1;   // 记录货物类型(1-3)
-
-            /* 设置取货路径：出生点 -> 货架升降机 */
-            switch(temp_item[k]) 
-            {
-                case 1: // 一号货架升降机
-                        setTarget(p, point[5].x, point[5].y);
-                        break;
-                case 2: // 二号货架随机选择升降机
-                        random_exit = 6 + (rand() % 2);
-                        setTarget(p, point[random_exit].x, point[random_exit].y);
-                        break;
-                case 3: // 三号货架升降机
-                        setTarget(p, point[8].x, point[8].y);
-                        break;
-            }
-            k++;
-            p->cargo_type = 0;
-            p = p->next;
-        }
-
-        /*-- 阶段3：前往货架取货 --*/
-        robotlist = robot;
-        mainLoop(robonum);  // 执行取货路径
-
-        /*-- 阶段4：设置出口路径 --*/
-        k = 0;
-        p = robot;
-        while(p != NULL) 
-        {
-            if(temp_item[k] != 0) 
-            {
-                p->cargo_type = temp_item[k];  // 设置货物类型
-
-                // 执行出库操作
-                item_out(shhp, p->cargo_type);
-                update_shelf(p->cargo_type, shhp);
-        
-                setTarget(p, point[8 + p->id].x, point[8 + p->id].y);
-            }
-            k++;
-            p = p->next;
-        }
-
-        /*-- 阶段5：运送至出口 --*/
-        robotlist = robot;
-        mainLoop(robonum);
-
-        /*-- 阶段6：出库处理 --*/
-        k = 0;
-        p = robot;
-        while(p != NULL) 
-        {
-            if(temp_item[k] != 0) 
-            {
-                // 更新出库计数器
-                delivered_items[p->cargo_type - 1]++;
-                
-                // 重置状态并返回出生点
-                p->cargo_type = 0;
-                temp_item[k] = 0;  // 清空临时货物类型
-            }
-            k++;
-            p = p->next;
-        }
-    }
-
-    /*============= 结束处理 =============*/
-    mouse_on(mouse);  // 恢复鼠标显示
-}
+#include "allfunc.h"
 
 void draw_auto_out(ROHEAD *rohp)
 {
-    RONODE *p=rohp->head;
-    ROBO rob;
+    RONODE *p;
+    bar1(0, 0, 1023, 767, COL_BG_CANVAS);
+    draw_warehouse_map(0, 1);
 
-    bar1(0,0,1024,768,0XFFFF);
-    Readbmp64k(120,0,"image\\maptwo.bmp");
-    bar1(380,680,650,760,0XFFFF);
-    bar1(0,0,100,50,0X67FC);
-    puthz(18,9,"返回",32,32,0X0000);
+    bar1(0, 0, 100, 767, COL_WHITE);
+    Line1(100, 0, 100, 767, COL_BORDER);
+    Line1(101, 0, 101, 767, COL_BORDER);
+    draw_ui_btn(8, 8, 92, 48, 3, COL_PRIMARY, COL_BORDER);
+    puthz(26, 15, "返回", 24, 24, COL_TEXT_DARK);
+    bar1(8, 66, 92, 98, COL_WARN_BG);
+    bar2(8, 66, 92, 98, COL_BORDER);
+    prt_hz16_asc16_size(18, 74, 1, 1, "自动出库", COL_TEXT_DARK, "HZK\\HZK16");
+    prt_hz16_asc16_size(14, 114, 1, 1, "系统就绪", COL_TEXT_SUB, "HZK\\HZK16");
 
-    Line_Thick(0,50,100,50,1,0X0000);
-    Line_Thick(100,0,100,50,1,0X0000);
+    draw_selecter();
 
-    draw_mock_select();
-    
-    while(p!=NULL)
+    if (rohp != NULL)
     {
-        rob=p->robot;
-        draw_robot(rob.x,rob.y,rob.flag);
-        p=p->next;
+        p = rohp->head;
+        while (p != NULL)
+        {
+            draw_robot_ex(p->robot.x, p->robot.y, 0, p->robot.id, (int)p->robot.energy, 0);
+            p = p->next;
+        }
     }
 }
 
-void init_item(int *item,SHHEAD *shhp)
+static void record_out_timestep(void)
 {
-    int i;
-    int j;
-    int type=0;
-    int temp[3];
-    SHNODE *p=shhp->head;
+    timestep = (timestep % 3) + 1;
+    if (report_count < 3) report_count++;
+}
 
-    for(i=0;i<3;i++)
-    {
-        temp[i]=item[i];
-    }
+int auto_out(int *flag, int *item, ROHEAD *rohp, SHHEAD *shhp)
+{
+    int i, key, ran_sim = 0;
+    int robonum = (rohp != NULL) ? rohp->length : 0;
+    Robot *robot = NULL;
 
-    while(p!=NULL)
+    mouse_off(&mouse);
+    draw_auto_out(rohp); reset_shelf(shhp, item); init_item(item, shhp);
+    draw_toast(210, 4, 814, 38, "按 Enter 或点击 [开始模拟] 启动 · [低电测试] 可演示自主回充", 0);
+    mouse_on(mouse);
+    mouse_wait_release();
+
+    while (1)
     {
-        for(i=0;i<2;i++)
+        mouse_show(&mouse);
+        key = kbhit() ? getch() : 0;
+
+        if (key == 0x0D || mouse_click(932, 44, 1016, 96))
         {
-            for(j=0;j<5;j++)
+            if (robot != NULL) { freeRoboList(robot); robot = NULL; robotlist = NULL; }
+            mouse_off(&mouse);
+            draw_auto_out(rohp); reset_shelf(shhp, item); init_item(item, shhp);
+            robot = createRoboList(rohp);
+            if (robot != NULL)
             {
-                if(temp[type]==0)
-                {
-                    break;
-                }
-                p->shelf.item[i][j]=1;
-                temp[type]--;
-                draw_item(p->shelf.x,p->shelf.y,p->shelf.type,i,j);
+                turn_list(rohp, robot);
+                path_out(robot, robonum, item, shhp);
+                turn_list_back(rohp, robot);
+                ran_sim = 1;
+                draw_auto_out(rohp);
+                for (i = 1; i <= 3; i++) update_shelf(i, shhp);
+                draw_toast(210, 4, 814, 38, "出库模拟完成！可点击 [显示轨迹] 或 [慢速/快速重演]", 1);
             }
-            if(temp[type]==0)
-            {
-                break;
-            }
+            mouse_on(mouse);
         }
-        p->shelf.num=item[type];
-        p=p->next;
-        if(type==2)
+        else if (mouse_click(932, 106, 1016, 158))
         {
-            break;
+            mouse_off(&mouse); draw_auto_out(rohp); draw_planned_paths(robot); mouse_on(mouse);
         }
-        type++;
+        else if (mouse_click(932, 168, 1016, 220))
+        {
+            mouse_off(&mouse); draw_trace(robonum); mouse_on(mouse);
+        }
+        else if (mouse_click(932, 230, 1016, 282))
+        {
+            mouse_off(&mouse); draw_auto_out(rohp); reset_shelf(shhp, item); init_item(item, shhp);
+            watchMockout(robonum, 24, item); draw_auto_out(rohp); mouse_on(mouse);
+        }
+        else if (mouse_click(932, 292, 1016, 344))
+        {
+            mouse_off(&mouse); draw_auto_out(rohp); reset_shelf(shhp, item); init_item(item, shhp);
+            watchMockout(robonum, 5, item); draw_auto_out(rohp); mouse_on(mouse);
+        }
+        else if (mouse_click(932, 354, 1016, 406))
+        {
+            if (rohp != NULL && rohp->head != NULL) rohp->head->robot.energy = 28.0f;
+            mouse_off(&mouse); draw_auto_out(rohp); init_item(item, shhp);
+            draw_toast(210, 4, 814, 38, "已将 R1 电量设为 28%，点击 [开始模拟] 观看自动回充！", 3);
+            mouse_on(mouse);
+        }
+        else if (mouse_click(932, 416, 1016, 468))
+        {
+            quick_charge(rohp);
+            mouse_off(&mouse); draw_auto_out(rohp);
+            for (i = 1; i <= 3; i++) update_shelf(i, shhp);
+            draw_toast(210, 4, 814, 38, "全部 AGV 已充满至 100%！", 1);
+            mouse_on(mouse);
+        }
+        else if (mouse_click(932, 480, 1016, 522))
+        {
+            mouse_off(&mouse); draw_auto_out(rohp);
+            for (i = 1; i <= 3; i++) update_shelf(i, shhp);
+            mouse_on(mouse);
+        }
+        else if (mouse_click(0, 0, 100, 60) || key == 0x1B)
+        {
+            if (ran_sim && robot != NULL)
+            {
+                for (i = 0; i < 3; i++) statistics_out[i] += item[i];
+                record_out_timestep();
+                update_report(robonum, item, robot, 1, 1);
+                turn_list_back(rohp, robot);
+            }
+            if (robot != NULL) { freeRoboList(robot); robot = NULL; robotlist = NULL; }
+            *flag = 7; return 0;
+        }
+        delay(10);
     }
 }
 
-void item_out(SHHEAD *hp,int type)
+void path_out(Robot *robot, int robonum, int *item, SHHEAD *shhp)
 {
-    int i,j;
-    SHNODE *p=NULL;
+    int i, j, k, original_stock[3], remaining_stock[3], delivered_items[3] = {0,0,0};
+    int available_types[3], temp_item[3], shelf_slot_cnt[3], y_offsets[3] = {0, -54, 54};
+    int num_available, completion_flag, selected_type, total_cnt, done_cnt = 0;
+    int aborted = 0, delay_ms = 6;
+    Robot *p;
 
-    if(type==0)
-    {
-        return;
-    }
+    robotlist = robot;
+    total_cnt = item[0] + item[1] + item[2];
+    for (i = 0; i < 3; i++) { original_stock[i] = item[i]; remaining_stock[i] = item[i]; }
 
-    p=find_shelf(type,hp);
-    
-    if(p->shelf.num==0)
+    while (!aborted)
     {
-        return;
-    }
-    else if(p->shelf.num==10)
-    {
-        draw_item(p->shelf.x,p->shelf.y,-1,0,4);
-        p->shelf.item[1][4]=0;
-        p->shelf.num--;
-        return;
-    }
-    else if(p->shelf.item[1][0]==0&&p->shelf.item[0][4]==1)
-    {
-        draw_item(p->shelf.x,p->shelf.y,-1,0,4);
-        p->shelf.item[0][4]=0;
-        p->shelf.num--;
-        return;
-    }
-    else
-    {
-        for(i=0;i<2;i++)
+        completion_flag = 1;
+        for (i = 0; i < 3; i++)
+            if (delivered_items[i] < original_stock[i]) { completion_flag = 0; break; }
+        if (completion_flag) break;
+
+        temp_item[0] = temp_item[1] = temp_item[2] = 0;
+        shelf_slot_cnt[0] = shelf_slot_cnt[1] = shelf_slot_cnt[2] = 0;
+        k = 0; p = robot;
+        while (p != NULL && k < 3)
         {
-            for(j=0;j<4;j++)
+            num_available = 0;
+            for (j = 0; j < 3; j++)
+                if (remaining_stock[j] > 0) available_types[num_available++] = j;
+            if (num_available == 0)
             {
-                if(p->shelf.item[i][j]==1&&p->shelf.item[i][j+1]==0)
-                {
-                    draw_item(p->shelf.x,p->shelf.y,-1,i,j);
-                    p->shelf.item[i][j]=0;
-                    p->shelf.num--;
-                    return;
-                }
+                temp_item[k] = 0; p->cargo_type = 0; setTarget(p, p->x, p->y); p->reached = 1;
+                k++; p = p->next; continue;
             }
+            selected_type = available_types[rand() % num_available];
+            remaining_stock[selected_type]--;
+            temp_item[k] = selected_type + 1; p->cargo_type = 0;
+
+            if (temp_item[k] == 1)
+            { int off = y_offsets[shelf_slot_cnt[0]++ % 3]; setTarget(p, point[5].x, point[5].y + off); }
+            else if (temp_item[k] == 2)
+            {
+                int pt = (shelf_slot_cnt[1] % 2 == 0) ? 6 : 7;
+                int off = (shelf_slot_cnt[1]++ >= 2) ? -54 : 0;
+                setTarget(p, point[pt].x, point[pt].y + off);
+            }
+            else
+            { int off = y_offsets[shelf_slot_cnt[2]++ % 3]; setTarget(p, point[8].x, point[8].y + off); }
+            k++; p = p->next;
+        }
+
+        robotlist = robot;
+        mainLoopEx(robonum, &aborted, &delay_ms, done_cnt, total_cnt, 1);
+        if (aborted) break;
+
+        k = 0; p = robot;
+        while (p != NULL && k < 3)
+        {
+            if (temp_item[k] != 0)
+            {
+                p->cargo_type = temp_item[k];
+                item_out(shhp, p->cargo_type);
+                update_shelf(p->cargo_type, shhp);
+                setTarget(p, point[8 + p->id].x, point[8 + p->id].y);
+            }
+            else { setTarget(p, point[8 + p->id].x, point[8 + p->id].y); p->reached = 1; }
+            k++; p = p->next;
+        }
+
+        robotlist = robot;
+        mainLoopEx(robonum, &aborted, &delay_ms, done_cnt, total_cnt, 1);
+        if (aborted) break;
+
+        k = 0; p = robot;
+        while (p != NULL && k < 3)
+        {
+            if (temp_item[k] != 0)
+            { delivered_items[temp_item[k] - 1]++; done_cnt++; p->cargo_type = 0; temp_item[k] = 0; }
+            k++; p = p->next;
         }
     }
+}
+
+void init_item(int *item, SHHEAD *shhp)
+{
+    int i, j, type = 0, cnt;
+    SHNODE *p;
+    if (shhp == NULL) return;
+    p = shhp->head;
+    while (p != NULL && type < 3)
+    {
+        cnt = item[type]; if (cnt < 0) cnt = 0; if (cnt > 10) cnt = 10;
+        p->shelf.num = cnt;
+        for (i = 0; i < 2; i++)
+            for (j = 0; j < 5; j++)
+                p->shelf.item[i][j] = (i * 5 + j < cnt) ? 1 : 0;
+        update_shelf(p->shelf.type, shhp);
+        p = p->next; type++;
+    }
+}
+
+void item_out(SHHEAD *hp, int type)
+{
+    int idx; SHNODE *p;
+    if (type < 1 || type > 3 || hp == NULL) return;
+    p = find_shelf(type, hp);
+    if (p == NULL || p->shelf.num <= 0) return;
+    p->shelf.num--; idx = p->shelf.num;
+    p->shelf.item[idx / 5][idx % 5] = 0;
 }

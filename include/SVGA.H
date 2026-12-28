@@ -68,7 +68,10 @@ void SetSVGA64k(void);
 /***获取SVGA显示模式号bx***/
 //unsigned int GetSVGAmode(void);
 /***换页函数***/
+extern unsigned char svga_cur_page;
 extern void Selectpage(register char page);
+#define SVGA_SET_PAGE(p) do { if ((unsigned char)(p) != svga_cur_page) Selectpage((char)(p)); } while (0)
+void SVGA_draw_dotgrid_bg(void);
 /***显示8位非压缩bmp图***/
 int Readbmp256(int x, int y, const char * path);
 /***显示24位非压缩bmp图***/

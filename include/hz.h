@@ -9,6 +9,7 @@
 #include<io.h>
 #include<string.h>
 #include "svga.h"
+#include "mouse.h"
 
 /*调用16汉字库输出16*16点阵汉字*/
 void prt_hz16(int x, int y, char *s, unsigned int color, char * name);
@@ -58,6 +59,8 @@ void prt_hz24_asc32(int x, int y,char *s, unsigned int color, char * name);
 
 /*画整数倍12*24人民币符号￥函数*/
 void RMB(int x,int y,int xsize,int ysize,unsigned color);
+void close_font_caches(void);
+void close_ghz_caches(void);
 
 
 #endif

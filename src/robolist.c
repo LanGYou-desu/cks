@@ -1,8 +1,14 @@
-#include"allfunc.h"
+#include "allfunc.h"
 
 ROHEAD* init_robolist(int robonum)
 {
     ROHEAD *hp = (ROHEAD*)malloc(sizeof(ROHEAD));
+    if (hp == NULL)
+    {
+        CloseSVGA();
+        printf("Memory allocation failed for ROHEAD!\n");
+        exit(1);
+    }
     hp->head = NULL;
     hp->length = robonum;
     return hp;
@@ -13,44 +19,39 @@ ROHEAD* create_robolist(ROHEAD* hp)
     int i;
     RONODE *p, *prev = NULL;
 
-    // 为每个节点分配内存并初始化
+    if (hp == NULL) return NULL;
+
     for (i = 0; i < hp->length; i++)
     {
-        p = (RONODE*)malloc(sizeof(RONODE)); // 分配新节点
-        if (p == NULL) {
-            printf("内存分配失败！\n");
+        p = (RONODE*)malloc(sizeof(RONODE));
+        if (p == NULL)
+        {
+            CloseSVGA();
+            printf("Memory allocation failed for RONODE!\n");
             exit(1);
         }
 
-        // 初始化节点数据
-        p->robot.id = i + 1;// 机器人编号
-        p->robot.x = 576-64*i;
+        p->robot.id = i + 1;
+        p->robot.x = 576 - 64 * i;
         p->robot.y = 710;
         p->robot.flag = 0;
-        p->robot.energy = 100;
+        p->robot.energy = 100.0f;
         p->next = NULL;
 
-        if (i == 0) 
-        {
-            // 第一个节点作为头节点
+        if (i == 0)
             hp->head = p;
-        } 
-        else 
-        {
-            // 将前一个节点的 next 指向当前节点
+        else
             prev->next = p;
-        }
-
-        // 更新 prev 指针
         prev = p;
     }
-
     return hp;
 }
 
 void traversal_robolist(ROHEAD* hp)
 {
-    RONODE *p = hp->head;
+    RONODE *p;
+    if (hp == NULL) return;
+    p = hp->head;
     while (p != NULL)
     {
         p = p->next;
@@ -59,52 +60,59 @@ void traversal_robolist(ROHEAD* hp)
 
 void free_robolist(ROHEAD *hp)
 {
-    RONODE *p = hp->head, *q;
-
+    RONODE *p, *q;
     if (hp == NULL) return;
-    
+    p = hp->head;
     while (p != NULL)
     {
         q = p->next;
-        free(p); // 释放当前节点
-        p = q;   // 移动到下一个节点
+        free(p);
+        p = q;
     }
-    free(hp); // 释放链表头
+    free(hp);
 }
 
-void turn_list(ROHEAD *hp,Robot *robot)
+void turn_list(ROHEAD *hp, Robot *robot)
 {
     int i;
-    RONODE *p1 = hp->head;
+    RONODE *p1;
     Robot *p2 = robot;
-    char fname[30];
-
-    char removefile[3][30]={
+    char fname[32];
+    char removefile[3][30] = {
         "path\\robot1.log",
         "path\\robot2.log",
         "path\\robot3.log"
     };
-    //删除原有日志文件
-    for(i=0;i<3;i++)
+
+    if (hp == NULL || robot == NULL) return;
+
+    for (i = 0; i < 3; i++)
     {
         remove(removefile[i]);
     }
 
-    while (p1 != NULL)
+    p1 = hp->head;
+    while (p1 != NULL && p2 != NULL)
     {
         p2->id = p1->robot.id;
         p2->x = p1->robot.x;
         p2->y = p1->robot.y;
+        p2->prev_x = p1->robot.x;
+        p2->prev_y = p1->robot.y;
         p2->tx = p1->robot.x;
         p2->ty = p1->robot.y;
+        p2->orig_tx = p1->robot.x;
+        p2->orig_ty = p1->robot.y;
         p2->battery = p1->robot.energy;
+        p2->cargo_type = 0;
+        p2->reached = 0;
+        p2->state = 0;
 
-        //创建日志文件
         sprintf(fname, "path\\robot%d.log", p2->id);
-        p2->logfile = fopen(fname, "a");
-        setvbuf(robot->logfile, NULL, _IONBF, 0); // 无缓冲模式
-        if(p2->logfile == NULL) {
-            printf("Error: Cannot create log file for robot %d\n", p2->id);
+        p2->logfile = fopen(fname, "w");
+        if (p2->logfile != NULL)
+        {
+            setvbuf(p2->logfile, NULL, _IOFBF, 1024);
         }
 
         p1 = p1->next;
@@ -112,15 +120,16 @@ void turn_list(ROHEAD *hp,Robot *robot)
     }
 }
 
-void turn_list_back(ROHEAD *hp,Robot *robot)
+void turn_list_back(ROHEAD *hp, Robot *robot)
 {
-    RONODE *p1 = hp->head;
+    RONODE *p1;
     Robot *p2 = robot;
 
-    while (p1 != NULL)
+    if (hp == NULL || robot == NULL) return;
+    p1 = hp->head;
+    while (p1 != NULL && p2 != NULL)
     {
         p1->robot.energy = p2->battery;
-        
         p1 = p1->next;
         p2 = p2->next;
     }
@@ -128,98 +137,89 @@ void turn_list_back(ROHEAD *hp,Robot *robot)
 
 Robot* createRoboList(ROHEAD *hp)
 {
-    int i;
-    //创建新的链表节点
+    int i, k;
     Robot *p = NULL;
-    Robot *head = (Robot*)malloc(sizeof(Robot));
-   
-    //初始化头节点数据
-    head->id = 0;
-    head->x = 0;
-    head->y = 0;
-    head->tx = 0;
-    head->ty = 0;
-    head->orig_tx = 0;
-    head->orig_ty = 0;
-    head->prev_x = 0;
-    head->prev_y = 0;
-    head->hist_index = 0;
-    head->escape_count = 0;
-    head->same_pos_count = 0;
-    head->battery = 0;
-    head->reached = 0;
-    head->state = 0; // 初始状态为工作中
-    head->logfile = NULL;
-    head->next = NULL;
+    Robot *head = NULL;
 
-    p = head;//当前节点指针
+    if (hp == NULL || hp->length <= 0) return NULL;
 
-    //遍历源链表并创建新链表
-    for (i = 1; i < hp->length; i++) 
+    for (i = 0; i < hp->length; i++)
     {
-        p->next = (Robot*)malloc(sizeof(Robot));
-        if (p->next == NULL) 
+        Robot *node = (Robot*)malloc(sizeof(Robot));
+        if (node == NULL)
         {
-            printf("内存分配失败！\n");
-            exit(1);
+            freeRoboList(head);
+            return NULL;
         }
+        node->id = i + 1;
+        node->x = 0;
+        node->y = 0;
+        node->tx = 0;
+        node->ty = 0;
+        node->orig_tx = 0;
+        node->orig_ty = 0;
+        node->prev_x = 0;
+        node->prev_y = 0;
+        for (k = 0; k < 5; k++)
+        {
+            node->hist_dx[k] = 0;
+            node->hist_dy[k] = 0;
+        }
+        node->hist_index = 0;
+        node->escape_count = 0;
+        node->same_pos_count = 0;
+        node->battery = 100.0f;
+        node->cargo_type = 0;
+        node->reached = 0;
+        node->state = 0;
+        node->logfile = NULL;
+        node->next = NULL;
 
-        p = p->next; //移动到新节点
-        p->id = 0;
-        p->x = 0;
-        p->y = 0;
-        p->tx = 0;
-        p->ty = 0;
-        p->orig_tx = 0;
-        p->orig_ty = 0;
-        p->prev_x = 0;
-        p->prev_y = 0;
-        p->hist_index = 0;
-        p->escape_count = 0;
-        p->same_pos_count = 0;
-        p->battery = 0;
-        p->reached = 0;
-        p->state = 0; // 初始状态为工作中
-        p->logfile = NULL;
-        p->next = NULL;
+        if (head == NULL)
+            head = node;
+        else
+            p->next = node;
+        p = node;
     }
-
-    return head;//返回链表头节点
+    return head;
 }
 
-void setTarget(Robot *p,int tx,int ty)
+void setTarget(Robot *p, int tx, int ty)
 {
-        p->tx = tx; //设置目标坐标
-        p->ty = ty;
-        p->orig_tx = tx; //保存原始目标坐标
-        p->orig_ty = ty;
-        p->state = 0; //设置状态为工作中
+    if (p == NULL) return;
+    p->tx = tx;
+    p->ty = ty;
+    p->orig_tx = tx;
+    p->orig_ty = ty;
+    p->state = 0;
+    p->reached = 0;
+    p->same_pos_count = 0;
+    p->escape_count = 0;
 }
 
 Robot* findRobot(Robot *head, int id)
 {
     Robot *p = head;
-    while (p != NULL) 
+    while (p != NULL)
     {
-        if (p->id == id) 
-        {
-            return p; //找到目标机器人
-        }
-        p = p->next; //移动到下一个节点
+        if (p->id == id) return p;
+        p = p->next;
     }
-    return NULL; //未找到目标机器人
+    return NULL;
 }
-
 
 void freeRoboList(Robot *head)
 {
     Robot *p = head, *q;
-
-    while (p != NULL) 
+    while (p != NULL)
     {
-        q = p->next; 
-        free(p);     
-        free(p->logfile); //释放日志文件指针
-        p = q;       
+        q = p->next;
+        if (p->logfile != NULL)
+        {
+            fclose(p->logfile);
+            p->logfile = NULL;
+        }
+        free(p);
+        p = q;
     }
 }

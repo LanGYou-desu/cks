@@ -1,77 +1,56 @@
 #include <allfunc.h>
 
-int main()
+char current_user[20] = "游客";
+int report_count = 0;
+long sim_total_steps = 0;
+long sim_total_dist = 0;
+int sim_charge_events = 0;
+int sim_speed_level = 1;
+
+int main(void)
 {
-    int flag=0;             //页面标志
-    int robonum=0;          //机器人数量
-    int item[3]={0,0,0};    //货物数量
-    ROHEAD *rohp;           //机器人链表头指针
-    SHHEAD *shhp;           //货架链表头指针
+    int flag = 0;
+    int robonum = 2;
+    int item[3] = {2, 2, 2};
+    ROHEAD *rohp = NULL;
+    SHHEAD *shhp = NULL;
 
-    rohp->length=0;         //初始化机器人链表长度
-    rohp->head=NULL;       //初始化机器人链表头指针
-    shhp->length=0;         //初始化货架链表长度
-    shhp->head=NULL;       //初始化货架链表头指针
+    srand((unsigned int)time(NULL));
 
-    SetSVGA64k();           //设置图形模式
-    mouse_init();           //初始化鼠标
-    init_map();             //初始化地图
-    
-    while(1){
-        
-        switch(flag){
-            
-            case 0:welcome(&flag);//欢迎界面
-                    break;
-            
-            case 1:login(&flag);//登录界面
-                    break;
-            
-            case 2:user_register(&flag);//注册界面
-                    break;
-            
-            case 3:main_menu(&flag,&robonum,item);//主菜单界面
-                    break;
-            
-            case 4:robo_menu(&flag,&robonum,&rohp);//机器人菜单界面
-                    break;
+    init_map();
+    wms_init();
+    rohp = init_robolist(robonum);
+    rohp = create_robolist(rohp);
+    shhp = init_shelflist();
+    shhp = create_shelflist(shhp, item);
 
-            case 5:item_menu(&flag,item,&shhp);//货物菜单界面
-                    break;
+    SetSVGA64k();
+    mouse_init();
 
-            case 6:energy_monitor(&flag,rohp);//信息一览界面
-                    break;
-
-            case 7:mock_menu(&flag,&robonum,item,rohp,shhp);//模拟菜单界面
-                    break;   
-
-            case 8:auto_out(&flag,item,rohp,shhp);//自动出库界面
-                    break;
-
-            case 9:auto_in(&flag,item,rohp,shhp);//自动入库界面
-                    break;
-
-            case 10:map_preview(&flag);//地图预览界面
-                    break;
-
-            case 11:introduction(&flag);//程序介绍界面
-                    break;
- 
-            case 12:mock_handin(&flag,item);//手动模拟入库界面
-                    break;
-                
-            case 13:mock_handout(&flag,item);//手动模拟出库界面
-                    break;
-
-            case 14:report_menu(&flag);//报告界面
-                    break;
-
-            default:flag=3;//防卡死
-                    break;
+    while (1)
+    {
+        switch (flag)
+        {
+            case 0:  welcome(&flag); break;
+            case 1:  login(&flag); break;
+            case 2:  user_register(&flag); break;
+            case 3:  main_menu(&flag, &robonum, item); break;
+            case 4:  robo_menu(&flag, &robonum, &rohp); break;
+            case 5:  item_menu(&flag, item, &shhp); break;
+            case 6:  energy_monitor(&flag, rohp); break;
+            case 7:  mock_menu(&flag, &robonum, item, rohp, shhp); break;
+            case 8:  auto_out(&flag, item, rohp, shhp); break;
+            case 9:  auto_in(&flag, item, rohp, shhp); break;
+            case 10: map_preview(&flag); break;
+            case 11: introduction(&flag); break;
+            case 12: mock_handin(&flag, item); break;
+            case 13: mock_handout(&flag, item); break;
+            case 14: report_menu(&flag); break;
+            case 15: wms_order_menu(&flag, item, rohp, shhp); break;
+            case 16: wms_bench_menu(&flag, item); break;
+            default: flag = 3; break;
         }
-
-        delay(50);
+        delay(16);
     }
-    
     return 0;
 }

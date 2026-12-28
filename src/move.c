@@ -1,33 +1,33 @@
-#include"allfunc.h"
+#include "allfunc.h"
 
 void movef(ROBO *p)
 {
-    bar1(p->x-25,p->y-25,p->x+25,p->y+25,0XFFFF);
-    draw_robot(p->x,p->y-FL,p->flag);
-    p->y-=FL;
+    restore_map_rect(p->x - 27, p->y - 27, p->x + 27, p->y + 27, 0, 0);
+    p->y -= FL;
+    draw_robot_ex(p->x, p->y, p->flag, 1, (int)p->energy, 0);
     delay(SD);
 }
 
 void moveb(ROBO *p)
 {
-    bar1(p->x-25,p->y-25,p->x+25,p->y+25,0XFFFF);
-    draw_robot(p->x,p->y+FL,p->flag);
-    p->y+=FL;
+    restore_map_rect(p->x - 27, p->y - 27, p->x + 27, p->y + 27, 0, 0);
+    p->y += FL;
+    draw_robot_ex(p->x, p->y, p->flag, 1, (int)p->energy, 0);
     delay(SD);
 }
 
 void movel(ROBO *p)
 {
-    bar1(p->x-25,p->y-25,p->x+25,p->y+25,0XFFFF);
-    draw_robot(p->x-FL,p->y,p->flag);
-    p->x-=FL;
+    restore_map_rect(p->x - 27, p->y - 27, p->x + 27, p->y + 27, 0, 0);
+    p->x -= FL;
+    draw_robot_ex(p->x, p->y, p->flag, 1, (int)p->energy, 0);
     delay(SD);
 }
 
 void mover(ROBO *p)
 {
-    bar1(p->x-25,p->y-25,p->x+25,p->y+25,0XFFFF);
-    draw_robot(p->x+FL,p->y,p->flag);
-    p->x+=FL;
+    restore_map_rect(p->x - 27, p->y - 27, p->x + 27, p->y + 27, 0, 0);
+    p->x += FL;
+    draw_robot_ex(p->x, p->y, p->flag, 1, (int)p->energy, 0);
     delay(SD);
 }

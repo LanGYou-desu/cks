@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <dos.h>
 #include <stdlib.h>
+#include <alloc.h>
 #include <ghz.h>
 #include "mouse.h"
 /**************************************
@@ -67,6 +68,7 @@ void SetSVGA256(void)
 		delay(5000);
 		exit(1);
 	}
+	svga_cur_page = 255;
 }
 
 /**********************************************************
@@ -106,6 +108,7 @@ void SetSVGA64k(void)
 		delay(5000);
 		exit(1);
 	}
+	svga_cur_page = 255;
 }
 
 /**********************************************************
@@ -180,37 +183,18 @@ Output：		None
 Return：		None
 Others：		None
 **********************************************************/
+unsigned char svga_cur_page = 255;
+
 void Selectpage(register char page)
 {
-	/*REGS含义同上*/
+	unsigned char pg = (unsigned char)page;
 	union REGS graph_regs;
-	
-	/*上一次的页面号,用于减少切换次数,是使用次数很多的重要变量*/
-	static unsigned char old_page = 0;
-	
-	/*标志数，用于判断是否是第一次换页*/
-	static int flag = 0;
-	
-	/*窗口页面控制功能号*/
+	if (pg == svga_cur_page) return;
+	svga_cur_page = pg;
 	graph_regs.x.ax = 0x4f05;
 	graph_regs.x.bx = 0;
-	
-	/*如果是第一次换页*/
-	if (flag == 0)
-	{
-		old_page = page;
-		graph_regs.x.dx = page;
-		int86(0x10, &graph_regs, &graph_regs);
-		flag++;
-	}
-	
-	/*如果和上次页面号不同，则进行换页*/
-	else if (page != old_page)
-	{
-		old_page = page;
-		graph_regs.x.dx = page;
-		int86(0x10, &graph_regs, &graph_regs);
-	}
+	graph_regs.x.dx = pg;
+	int86(0x10, &graph_regs, &graph_regs);
 }
 
 /**********************************************************
@@ -281,28 +265,17 @@ Others：		None
 **********************************************************/
 void Putpixel64k(int x, int y, unsigned int color)
 {
-	/*显存指针常量，指向显存首地址，指针本身不允许修改*/
 	unsigned int far * const video_buffer = (unsigned int far *)0xa0000000L;
-	
-	/*要切换的页面号*/
 	unsigned char new_page;
-	
-	/*对应显存地址偏移量*/
-	unsigned long int page;
-	
-	/*判断点是否在屏幕范围内，不在就退出*/
-	if(x < 0 || x > (SCR_WIDTH - 1) || y < 0 || y > (SCR_HEIGHT - 1))
+	unsigned int offset;
+	if (x < 0 || x >= SCR_WIDTH || y < 0 || y >= SCR_HEIGHT)
 	{
 		return;
 	}
-	
-	/*计算显存地址偏移量和对应的页面号，做换页操作*/
-	page = ((unsigned long int)y << 10) + x;
-	new_page = page >> 15;	/*32k个点一换页，除以32k的替代算法*/
-	Selectpage(new_page);
-	
-	/*向显存写入颜色，对应点画出*/
-	video_buffer[page] = color;	
+	new_page = (unsigned char)(y >> 5);
+	offset = (unsigned int)(((y & 31) << 10) + x);
+	SVGA_SET_PAGE(new_page);
+	video_buffer[offset] = color;
 }
 
 /**********************************************************
@@ -512,103 +485,77 @@ Others：		None
 **********************************************************/
 int Readbmp64k(int x, int y, const char * path)
 {
-	/*指向图片文件的文件指针*/
 	FILE * fpbmp;
-	
-	/*行像素缓存指针*/
-	COLORS24 * buffer;
-	
-	/*图片的宽度、高度、一行像素所占字节数（含补齐空字节）*/
+	unsigned char far * chunk;
+	unsigned int far * const video_buffer = (unsigned int far *)0xa0000000L;
 	long int width, height, linebytes;
-	
-	/*循环变量*/
-	int i, j;
-	
-	/*图片位深*/
-	unsigned int bit;
-	
-	/*压缩类型数*/
+	int i, j, row_y, start_j, end_j, rows_per_chunk, left_rows, r_in_chunk, k;
+	unsigned int bit, offset;
+	unsigned char pg, cur_pg = 255;
 	unsigned long int compression;
-	
-	/*打开文件*/
-	if ((fpbmp = fopen(path, "rb")) == NULL)
-	{
-		return -1;
-	}
-	
-	/*读取位深*/
+	COLORS24 far * rowptr;
+
+	if ((fpbmp = fopen(path, "rb")) == NULL) return -1;
 	fseek(fpbmp, 28L, 0);
 	fread(&bit, 2, 1, fpbmp);
-	
-	/*非24位图则退出*/
-	if (bit != 24U)
-	{
-		return -1;
-	}
-	
-	/*读取压缩类型*/
+	if (bit != 24U) { fclose(fpbmp); return -1; }
 	fseek(fpbmp, 30L, 0);
 	fread(&compression, 4, 1, fpbmp);
-	
-	/*采用压缩算法则退出*/
-	if (compression != 0UL)
-	{
-		return -1;
-	}
-	
-	/*读取宽度、高度*/
+	if (compression != 0UL) { fclose(fpbmp); return -1; }
 	fseek(fpbmp, 18L, 0);
 	fread(&width, 4, 1, fpbmp);
 	fread(&height, 4, 1, fpbmp);
-	
-	/*宽度超限则退出*/
-	if (width > SCR_WIDTH)
-	{
-		return -1;
-	}
+	if (width <= 0 || width > SCR_WIDTH || height <= 0) { fclose(fpbmp); return -1; }
 
-	/*计算一行像素占字节数，包括补齐的空字节*/
 	linebytes = (3 * width) % 4;
-	
-	if(!linebytes)
+	linebytes = (!linebytes) ? (3 * width) : (3 * width + 4 - linebytes);
+
+	rows_per_chunk = 16;
+	chunk = (unsigned char far *)farmalloc((unsigned long)linebytes * (unsigned long)rows_per_chunk);
+	if (chunk == NULL)
 	{
-		linebytes = 3 * width;
+		rows_per_chunk = 8;
+		chunk = (unsigned char far *)farmalloc((unsigned long)linebytes * (unsigned long)rows_per_chunk);
 	}
-	else
+	if (chunk == NULL)
 	{
-		linebytes = 3 * width + 4 - linebytes;
+		rows_per_chunk = 1;
+		chunk = (unsigned char far *)farmalloc((unsigned long)linebytes);
+		if (chunk == NULL) { fclose(fpbmp); return -1; }
 	}
 
-	/*开辟行像素数据动态储存空间*/
-	if ((buffer = (COLORS24 *)malloc(linebytes)) == 0)
-	{
-		return -1;
-	}
-	
-	/*行扫描形式读取图片数据并显示*/
+	start_j = (x < 0) ? -x : 0;
+	end_j = (x + (int)width > SCR_WIDTH) ? (SCR_WIDTH - x) : (int)width;
+
 	fseek(fpbmp, 54L, 0);
-	for (i = height - 1; i > -1; i--)
+	i = (int)height - 1;
+	while (i >= 0)
 	{
-		fread(buffer, linebytes, 1, fpbmp);	/*读取一行像素数据*/
-		
-		/*一行像素的数据处理和画出*/
-		for (j = 0; j < width; j++)
+		left_rows = (i + 1 < rows_per_chunk) ? (i + 1) : rows_per_chunk;
+		/* DOS 批量读取多行像素，减少 8 倍 int 21h 磁盘中断开销 */
+		fread(chunk, (size_t)((long)linebytes * (long)left_rows), 1, fpbmp);
+		for (r_in_chunk = 0; r_in_chunk < left_rows; r_in_chunk++)
 		{
-			/*0x117模式下，原图红绿蓝各8位分别近似为5位、6位、5位*/
-			buffer[j].R >>= 3;
-			buffer[j].G >>= 2;
-			buffer[j].B >>= 3;
-			Putpixel64k(j + x, i + y,
-			((((unsigned int)buffer[j].R) << 11)
-			| (((unsigned int)buffer[j].G) << 5)
-			| ((unsigned int)buffer[j].B)));	/*计算最终颜色，红绿蓝从高位到低位排列*/
+			row_y = i - r_in_chunk + y;
+			if (row_y < 0 || row_y >= SCR_HEIGHT) continue;
+			pg = (unsigned char)(row_y >> 5);
+			if (pg != cur_pg) { SVGA_SET_PAGE(pg); cur_pg = pg; }
+			offset = (unsigned int)(((row_y & 31) << 10) + x + start_j);
+			rowptr = (COLORS24 far *)(chunk + (long)r_in_chunk * linebytes);
+			for (j = start_j, k = offset; j < end_j; j++, k++)
+			{
+				video_buffer[k] =
+					((((unsigned int)(rowptr[j].R >> 3)) << 11)
+					| (((unsigned int)(rowptr[j].G >> 2)) << 5)
+					| ((unsigned int)(rowptr[j].B >> 3)));
+			}
 		}
+		i -= left_rows;
 	}
-	
-	free(buffer);	
+
+	farfree(chunk);
 	fclose(fpbmp);
-	
-	return 0;	
+	return 0;
 }
 
 /**********************************************************
@@ -655,34 +602,69 @@ void Xorpixel(int x, int y, unsigned char color)
 	video_buffer[page] ^= color;	
 }
 
-/***8位显示模式下划线***/ 
+/***8位显示模式下划线***/
 void Line(int x1, int y1, int x2, int y2, unsigned char color)
 {
-	int i;
-	if(x1==x2)                   //竖直直线
+	int i, t;
+	if (x1 == x2)
 	{
-		for(i=y1;i<=y2;i++)
-			Putpixel256(x1,i,color);
+		if (y1 > y2) { t = y1; y1 = y2; y2 = t; }
+		for (i = y1; i <= y2; i++)
+			Putpixel256(x1, i, color);
 	}
-	if(y1==y1)                   //水平直线
+	else if (y1 == y2)
 	{
-		for(i=x1;i<=x2;i++)
-			Putpixel256(i,y1,color);
+		if (x1 > x2) { t = x1; x1 = x2; x2 = t; }
+		for (i = x1; i <= x2; i++)
+			Putpixel256(i, y1, color);
 	}
 }
-/***24位显示模式下划线***/
+/***24位显示模式下高速水平/竖直线***/
 void Line1(int x1, int y1, int x2, int y2, unsigned int color)
 {
-	int i;
-	if(x1==x2)                   //竖直直线
+	int i, t, count, pairs;
+	unsigned int far * const video_buffer = (unsigned int far *)0xa0000000L;
+	unsigned int far *p;
+	unsigned long far *p32;
+	unsigned long col32;
+	unsigned char pg, cur_pg = 255;
+	unsigned int offset;
+	if (y1 == y2)
 	{
-		for(i=y1;i<=y2;i++)
-			Putpixel64k(x1,i,color);
+		if (y1 < 0 || y1 >= SCR_HEIGHT) return;
+		if (x1 > x2) { t = x1; x1 = x2; x2 = t; }
+		if (x1 < 0) x1 = 0;
+		if (x2 >= SCR_WIDTH) x2 = SCR_WIDTH - 1;
+		if (x1 > x2) return;
+		SVGA_SET_PAGE((unsigned char)(y1 >> 5));
+		p = video_buffer + (unsigned int)(((y1 & 31) << 10) + x1);
+		count = x2 - x1 + 1;
+		if (x1 & 1) { *p++ = color; count--; }
+		pairs = count >> 1;
+		col32 = ((unsigned long)color << 16) | (unsigned long)color;
+		p32 = (unsigned long far *)p;
+		while (pairs--) *p32++ = col32;
+		if (count & 1) *((unsigned int far *)p32) = color;
 	}
-	if(y1==y1)                   //水平直线
+	else if (x1 == x2)
 	{
-		for(i=x1;i<=x2;i++)
-			Putpixel64k(i,y1,color);
+		if (x1 < 0 || x1 >= SCR_WIDTH) return;
+		if (y1 > y2) { t = y1; y1 = y2; y2 = t; }
+		if (y1 < 0) y1 = 0;
+		if (y2 >= SCR_HEIGHT) y2 = SCR_HEIGHT - 1;
+		offset = (unsigned int)(((y1 & 31) << 10) + x1);
+		for (i = y1; i <= y2; i++)
+		{
+			pg = (unsigned char)(i >> 5);
+			if (pg != cur_pg)
+			{
+				SVGA_SET_PAGE(pg);
+				cur_pg = pg;
+				offset = (unsigned int)(((i & 31) << 10) + x1);
+			}
+			video_buffer[offset] = color;
+			offset += 1024;
+		}
 	}
 }
 
@@ -818,16 +800,28 @@ void Line3(int x1, int y1, int x2, int y2, int radius,unsigned int color)
 		y1=y2;
 		y2=dy;
 	}
-	if(x1==x2)                   //竖直直线
+	(void)i;
+	if (x1 == x2)
 	{
-		for(i=y1;i<=y2;i++)
-			Circlefill(x1, i, radius, color);
+		bar1(x1 - radius, y1, x1 + radius, y2, color);
 	}
-	if(y1==y1)                   //水平直线
+	else if (y1 == y2)
 	{
-		for(i=x1;i<=x2;i++)
-			Circlefill(i, y1, radius, color);
+		bar1(x1, y1 - radius, x2, y1 + radius, color);
 	}
+}
+
+static void stamp_thick_pt(int x, int y, int r, unsigned int color)
+{
+	if (r <= 0) { Putpixel64k(x, y, color); return; }
+	if (r == 1)
+	{
+		Line1(x - 1, y, x + 1, y, color);
+		Putpixel64k(x, y - 1, color);
+		Putpixel64k(x, y + 1, color);
+		return;
+	}
+	Circlefill(x, y, r, color);
 }
 
 void Line_Thick(int x1, int y1, int x2, int y2, int radius,unsigned int color)
@@ -860,12 +854,8 @@ void Line_Thick(int x1, int y1, int x2, int y2, int radius,unsigned int color)
 			y2 = dx;
 		}
 		
-		/*画竖直线*/
-		for (dx = y1; dx <= y2; dx++)
-		{
-			Circlefill(x1, dx, radius, color);
-		}
-		
+		/*高速竖直粗线*/
+		bar1(x1 - radius, y1, x1 + radius, y2, color);
 		return;
 	}
 	
@@ -897,7 +887,7 @@ void Line_Thick(int x1, int y1, int x2, int y2, int radius,unsigned int color)
 	该算法是得到公认的成熟的快速算法。
 	具体细节略去。
 	*******************************/
-	Circlefill(x1, y1, radius, color);
+	stamp_thick_pt(x1, y1, radius, color);
 	
 	if (dx >= dy)
 	{
@@ -918,7 +908,7 @@ void Line_Thick(int x1, int y1, int x2, int y2, int radius,unsigned int color)
 			}
 			
 			x1 += xinc;
-			Circlefill(x1, y1, radius, color);
+			stamp_thick_pt(x1, y1, radius, color);
 		}
 	}
 	
@@ -941,7 +931,7 @@ void Line_Thick(int x1, int y1, int x2, int y2, int radius,unsigned int color)
 			}
 			
 			y1 += yinc;
-			Circlefill(x1, y1, radius, color);
+			stamp_thick_pt(x1, y1, radius, color);
 		}
 	}
 }
@@ -955,13 +945,34 @@ void Bar(int x1, int y1, int x2, int y2, unsigned int color)
 		Line(x1,j,x2,j,color);
 	}
 }
-/***24位显示模式下画矩形***/
+/***24位显示模式下高速画矩形***/
 void bar1(int x1, int y1, int x2, int y2, unsigned int color)
 {
-	int i,j;
-	for(j=y1;j<=y2;j++)
+	int y, t, count, pairs;
+	unsigned char pg, cur_pg = 255;
+	unsigned int far * const video_buffer = (unsigned int far *)0xa0000000L;
+	unsigned int far *p;
+	unsigned long far *p32;
+	unsigned long col32 = ((unsigned long)color << 16) | (unsigned long)color;
+	if (x1 > x2) { t = x1; x1 = x2; x2 = t; }
+	if (y1 > y2) { t = y1; y1 = y2; y2 = t; }
+	if (x1 < 0) x1 = 0;
+	if (y1 < 0) y1 = 0;
+	if (x2 >= SCR_WIDTH) x2 = SCR_WIDTH - 1;
+	if (y2 >= SCR_HEIGHT) y2 = SCR_HEIGHT - 1;
+	if (x1 > x2 || y1 > y2) return;
+	count = x2 - x1 + 1;
+	for (y = y1; y <= y2; y++)
 	{
-		Line1(x1,j,x2,j,color);
+		pg = (unsigned char)(y >> 5);
+		if (pg != cur_pg) { SVGA_SET_PAGE(pg); cur_pg = pg; }
+		p = video_buffer + (unsigned int)(((y & 31) << 10) + x1);
+		t = count;
+		if (x1 & 1) { *p++ = color; t--; }
+		pairs = t >> 1;
+		p32 = (unsigned long far *)p;
+		while (pairs--) *p32++ = col32;
+		if (t & 1) *((unsigned int far *)p32) = color;
 	}
 }
 
@@ -1066,9 +1077,35 @@ void Circlefill(int xc, int yc, int radius, unsigned int color)
 void CloseSVGA(void)        
 {
     union REGS regs;
+    svga_cur_page = 255;
     regs.h.ah=0;
     regs.h.al=0x03;
     int86(0x10,&regs,&regs);     
+}
+
+/* 程序化蓝图微点阵背景：替代 2.36MB bg.bmp 读盘与逐像素转换 (~1-2ms) */
+void SVGA_draw_dotgrid_bg(void)
+{
+    static const unsigned int band_cols[4] = {0xF7DF, 0xF7DF, 0xF7DF, 0xF7DF};
+    int b, y, x;
+    unsigned int far * const video_buffer = (unsigned int far *)0xa0000000L;
+    unsigned int dot_col = 0xCEDD;
+    unsigned int off;
+    unsigned char pg;
+
+    /* 4 段平滑浅冷纸底色（32位高速填充） */
+    for (b = 0; b < 4; b++)
+        bar1(0, b * 192, SCR_WIDTH - 1, (b + 1) * 192 - 1, band_cols[b]);
+
+    /* 蓝图微点阵（24px 间隔，行级换页直写） */
+    for (y = 12; y < SCR_HEIGHT; y += 24)
+    {
+        pg = (unsigned char)(y >> 5);
+        SVGA_SET_PAGE(pg);
+        off = (unsigned int)((y & 31) << 10);
+        for (x = 12; x < SCR_WIDTH; x += 24)
+            video_buffer[off + x] = dot_col;
+    }
 }
 
 int SaveBMP(int x1, int y1, int x2, int y2)     //储存图像
@@ -1148,16 +1185,22 @@ void LoadBMP(int x1, int y1, int x2, int y2, int n)     //加载图像
 *******************/
 void Get_image(int x0,int y0,int x1,int y1,unsigned int far *save)
 {
-	int i=0;                                   /*循环变量*/
-	int j=0;
-	int wide=x1-x0;
-    int high=y1-y0;
-	for(i=0;i<high;i++)
+	int i, j, py, sx, ex, wide = x1 - x0, high = y1 - y0;
+	unsigned int far * const VideoBuffer = (unsigned int far *)0xa0000000L;
+	unsigned int far *dst;
+	unsigned int row_off;
+	if (wide <= 0 || high <= 0) return;
+	sx = (x0 < 0) ? -x0 : 0;
+	ex = (x0 + wide > SCR_WIDTH) ? (SCR_WIDTH - x0) : wide;
+	for (i = 0; i < high; i++)
 	{
-		for(j=0;j<wide;j++)
-		{
-			save[i*wide+j]=Getpixel64k(x0+j, y0+i);
-		}
+		py = y0 + i;
+		if (py < 0 || py >= SCR_HEIGHT) continue;
+		SVGA_SET_PAGE((unsigned char)(py >> 5));
+		row_off = (unsigned int)((py & 31) << 10) + (unsigned int)x0;
+		dst = save + (unsigned long)i * (unsigned long)wide;
+		for (j = sx; j < ex; j++)
+			dst[j] = VideoBuffer[row_off + j];
 	}
 }
 
@@ -1167,37 +1210,22 @@ void Get_image(int x0,int y0,int x1,int y1,unsigned int far *save)
 *******************/
 void Put_image(int x0,int y0,int x1,int y1,unsigned int far *save)
 {
-
-	int i=0;                                   /*循环变量*/
-	int j=0;
-	int wide=x1-x0;
-	int high=y1-y0;
-	unsigned   int far *VideoBuffer=(unsigned int far *)0xa0000000L ;
-	long int newpage=0;
-	long int  oldpage=0;
-	unsigned long pos;
-	for(i=0;i<high;i++)
+	int i, j, py, sx, ex, wide = x1 - x0, high = y1 - y0;
+	unsigned int far * const VideoBuffer = (unsigned int far *)0xa0000000L;
+	unsigned int far *src;
+	unsigned int row_off;
+	if (wide <= 0 || high <= 0) return;
+	sx = (x0 < 0) ? -x0 : 0;
+	ex = (x0 + wide > SCR_WIDTH) ? (SCR_WIDTH - x0) : wide;
+	for (i = 0; i < high; i++)
 	{
-		if((i+y0)>768)
-		{
-			continue;
-		}
-		Selectpage(newpage);
-		for(j=0;j<x1-x0;j++)
-		{   
-            if((j+x0)>1024)
-			{
-				continue;
-			}  
-			pos=((unsigned long)(y0+i)<<10)+x0+j;
-			newpage=pos>>15 ;                         /*除以32k的替代算法*/
-			if (newpage != oldpage)            //调用换页函数
-			{
-				Selectpage(newpage);
-				oldpage = newpage;
-			}
-			VideoBuffer[pos]=save[i*wide+j];
-		}
+		py = y0 + i;
+		if (py < 0 || py >= SCR_HEIGHT) continue;
+		SVGA_SET_PAGE((unsigned char)(py >> 5));
+		row_off = (unsigned int)((py & 31) << 10) + (unsigned int)x0;
+		src = save + (unsigned long)i * (unsigned long)wide;
+		for (j = sx; j < ex; j++)
+			VideoBuffer[row_off + j] = src[j];
 	}
 }
 
