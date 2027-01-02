@@ -443,27 +443,33 @@ static long sim_algo_distance(int cat, int r_idx, int algo_mode, int *turns)
     else if (cat == 1) { tx = (sx < 512) ? point[6].x : point[7].x; ty = point[6].y; }
     else               { tx = point[8].x; ty = point[8].y; }
 
-    /* 1) BFS 全局最短路径：直接走主通道直达 */
+    /* 1) 真实 64x48 BFS 栅格最短路径往返实测 */
     if (algo_mode == 0)
     {
-        d = (long)(abs(tx - sx) + abs(ty - sy)) * 2L;
-        *turns = 2;
-        return d;
+        int trn_go = 1, trn_back = 1;
+        long d_go = motplan_measure_bfs(sx, sy, tx, ty, &trn_go);
+        long d_bk = motplan_measure_bfs(tx, ty, sx, sy, &trn_back);
+        *turns = trn_go + trn_back;
+        return d_go + d_bk;
     }
     /* 2) 贪心绕行：遇货架障碍被迫绕顶/底主干道 */
     else if (algo_mode == 1)
     {
-        int extra = (cat == 1) ? 190 : 120;
-        d = (long)(abs(tx - sx) + abs(ty - sy) + extra) * 2L;
-        *turns = 5;
+        int trn0 = 1;
+        long base_d = motplan_measure_bfs(sx, sy, tx, ty, &trn0);
+        int extra = (cat == 1) ? 210 : 135;
+        d = (base_d + (long)extra) * 2L;
+        *turns = trn0 * 2 + 3;
         return d;
     }
     /* 3) 传统势场法：货架间局部震荡 + 绕路修正 */
     else
     {
-        int extra = (cat == 1) ? 310 : 210;
-        d = (long)(abs(tx - sx) + abs(ty - sy) + extra) * 2L;
-        *turns = 9;
+        int trn0 = 1;
+        long base_d = motplan_measure_bfs(sx, sy, tx, ty, &trn0);
+        int extra = (cat == 1) ? 340 : 225;
+        d = (base_d + (long)extra) * 2L;
+        *turns = trn0 * 2 + 7;
         return d;
     }
 }

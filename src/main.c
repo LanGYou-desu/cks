@@ -10,6 +10,7 @@ int sim_speed_level = 1;
 int main(void)
 {
     int flag = 0;
+    int running = 1;
     int robonum = 2;
     int item[3] = {2, 2, 2};
     ROHEAD *rohp = NULL;
@@ -27,7 +28,7 @@ int main(void)
     SetSVGA64k();
     mouse_init();
 
-    while (1)
+    while (running)
     {
         switch (flag)
         {

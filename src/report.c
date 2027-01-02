@@ -56,7 +56,7 @@ static void draw_report_topbar(int choose, int hov)
     Line1(0, 65, 1023, 65, COL_BORDER);
 
     draw_report_btn(1, hov == 1);
-    sprintf(title, "报告与审计中心  [记录 %d/3]", choose);
+    sprintf(title, "报告与审计中心  [审计第 %d/3 页]", choose);
     prt_hz16_asc16_size(134, 24, 1, 1, title, COL_TEXT_DARK, "HZK\\HZK16");
     draw_report_btn(5, hov == 5);
     draw_report_btn(6, hov == 6);
@@ -72,35 +72,80 @@ void draw_report(void)
     draw_card(68, 454, 956, 744, 3, COL_WHITE, COL_BORDER);
 }
 
-void fill_blank(int choose)
+static void draw_stock_th_card(void)
 {
-    int i, stock, start, idx, show_cnt;
+    int i, stock;
     char buf[128];
     unsigned int scols[3];
     const char *snames[3] = {"A类(一类)", "B类(二类)", "C类(三类)"};
     scols[0] = COL_CARGO1; scols[1] = COL_CARGO2; scols[2] = COL_CARGO3;
-    (void)choose;
 
-    /* 左上：实时库存与预警摘要 */
-    bar1(70, 86, 486, 128, COL_CYAN_SOFT);
-    Line1(68, 128, 488, 128, COL_BORDER);
-    prt_hz16_asc16_size(86, 99, 1, 1, "30库位实时库存与预警", COL_TEXT_DARK, "HZK\\HZK16");
-
+    bar1(70, 130, 486, 432, COL_WHITE);
     for (i = 0; i < 3; i++)
     {
-        int ry = 148 + i * 78;
+        int ry = 144 + i * 80;
         stock = wms_cat_stock(i);
-        draw_card(88, ry, 468, ry + 62, 3, COL_BG_LIGHT, COL_BORDER);
-        bar1(90, ry + 6, 98, ry + 56, scols[i]);
+        draw_card(88, ry, 468, ry + 64, 3, COL_BG_LIGHT, COL_BORDER);
+        bar1(90, ry + 6, 98, ry + 58, scols[i]);
         sprintf(buf, "%s: %d/10  阈值<%d", snames[i], stock, wms_reorder_th[i]);
         prt_hz16_asc16_size(110, ry + 10, 1, 1, buf,
                             stock < wms_reorder_th[i] ? COL_DANGER : COL_TEXT_DARK, "HZK\\HZK16");
-        draw_progress_bar(110, ry + 36, 336, 14, stock * 10,
+        /* 阈值 - / + 实时微调按钮 */
+        draw_ui_btn(392, ry + 6, 422, ry + 30, 2, wms_reorder_th[i] > 1 ? COL_WHITE : COL_BG_CANVAS, COL_BORDER);
+        put_asc16_size(402, ry + 10, 1, 1, "-", COL_TEXT_DARK);
+        draw_ui_btn(430, ry + 6, 460, ry + 30, 2, wms_reorder_th[i] < 8 ? COL_WHITE : COL_BG_CANVAS, COL_BORDER);
+        put_asc16_size(440, ry + 10, 1, 1, "+", COL_TEXT_DARK);
+
+        draw_progress_bar(110, ry + 38, 348, 14, stock * 10,
                           stock < wms_reorder_th[i] ? COL_DANGER : scols[i]);
     }
     sprintf(buf, "临期(<=15天): %d 件  |  策略: %s",
             wms_expiring_count(15), wms_policy_name(wms_policy));
-    prt_hz16_asc16_size(92, 396, 1, 1, buf, COL_CYAN, "HZK\\HZK16");
+    prt_hz16_asc16_size(92, 398, 1, 1, buf, COL_CYAN, "HZK\\HZK16");
+}
+
+static void draw_audit_card(int page)
+{
+    int i, offset, idx, shown = 0, per_page = 8;
+    char buf[128];
+
+    if (page < 1) page = 1;
+    if (page > 3) page = 3;
+
+    bar1(70, 456, 954, 496, COL_CYAN_SOFT);
+    Line1(68, 496, 956, 496, COL_BORDER);
+    sprintf(buf, "全链路操作审计日志（共 %d 条 · 第 %d/3 页 · 按时间倒序 · 左右箭头翻页）",
+            wms_audit_cnt, page);
+    prt_hz16_asc16_size(86, 468, 1, 1, buf, COL_TEXT_DARK, "HZK\\HZK16");
+
+    bar1(70, 498, 954, 742, COL_WHITE);
+    offset = (page - 1) * per_page;
+    if (wms_audit_cnt == 0 || offset >= wms_audit_cnt)
+    {
+        prt_hz16_asc16_size(340, 600, 1, 1, "本页暂无更多审计记录", COL_TEXT_SUB, "HZK\\HZK16");
+        return;
+    }
+
+    for (i = 0; i < per_page && (offset + i) < wms_audit_cnt; i++)
+    {
+        int back = offset + i + 1;
+        idx = (wms_audit_head + AUDIT_MAX - back) % AUDIT_MAX;
+        prt_hz16_asc16_size(86, 512 + i * 27, 1, 1, wms_audit[idx],
+                            (i % 2 == 0) ? COL_TEXT_DARK : COL_TEXT_SUB, "HZK\\HZK16");
+        shown++;
+    }
+    (void)shown;
+}
+
+void fill_blank(int choose)
+{
+    char buf[128];
+
+    /* 左上：实时库存与可调补货阈值 */
+    bar1(70, 86, 486, 128, COL_CYAN_SOFT);
+    Line1(68, 128, 488, 128, COL_BORDER);
+    prt_hz16_asc16_size(86, 99, 1, 1, "30库位实时库存与阈值调节 (-/+)", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_stock_th_card();
 
     /* 右上：调度效能汇总 */
     bar1(510, 86, 954, 128, COL_WARN_BG);
@@ -122,28 +167,8 @@ void fill_blank(int choose)
     sprintf(buf, "导出路径: report\\STOCK.CSV | AUDIT.CSV");
     prt_hz16_asc16_size(530, 392, 1, 1, buf, COL_CYAN, "HZK\\HZK16");
 
-    /* 下半部：真实全链路操作审计日志视图 */
-    bar1(70, 456, 954, 496, COL_CYAN_SOFT);
-    Line1(68, 496, 956, 496, COL_BORDER);
-    sprintf(buf, "全链路操作审计日志（最近 %d 条 · 实时写入 report\\AUDIT.LOG）", wms_audit_cnt);
-    prt_hz16_asc16_size(86, 468, 1, 1, buf, COL_TEXT_DARK, "HZK\\HZK16");
-
-    show_cnt = (wms_audit_cnt > 9) ? 9 : wms_audit_cnt;
-    start = (wms_audit_cnt < AUDIT_MAX) ? (wms_audit_cnt - show_cnt)
-                                        : ((wms_audit_head + AUDIT_MAX - show_cnt) % AUDIT_MAX);
-    if (show_cnt == 0)
-    {
-        prt_hz16_asc16_size(340, 600, 1, 1, "暂无操作审计记录", COL_TEXT_SUB, "HZK\\HZK16");
-    }
-    else
-    {
-        for (i = 0; i < show_cnt; i++)
-        {
-            idx = (start + i) % AUDIT_MAX;
-            prt_hz16_asc16_size(86, 510 + i * 24, 1, 1, wms_audit[idx],
-                                (i % 2 == 0) ? COL_TEXT_DARK : COL_TEXT_SUB, "HZK\\HZK16");
-        }
-    }
+    /* 下半部：真实分页审计日志 */
+    draw_audit_card(choose);
 }
 
 void draw_report_menu(int choose)
@@ -156,11 +181,11 @@ void draw_report_menu(int choose)
 
 int report_menu(int *flag)
 {
-    int hov = 0, new_hov, key;
-    int choose = (timestep >= 1 && timestep <= 3) ? timestep : 1;
+    int hov = 0, new_hov, key, i;
+    int choose = 1;
+    char thmsg[64];
 
     mouse_off(&mouse);
-    draw_anime();
     draw_report_menu(choose);
     mouse_on(mouse);
     mouse_wait_release();
@@ -207,9 +232,54 @@ int report_menu(int *flag)
             draw_toast(260, 682, 764, 728, "综合报告已导出至 report\\REPORT.TXT！", 1);
             mouse_on(mouse);
         }
-        else if (mouse_click(14, 340, 54, 410)) { choose = (choose == 1) ? 3 : choose - 1; mouse_off(&mouse); draw_report_menu(choose); mouse_on(mouse); }
-        else if (mouse_click(970, 340, 1010, 410)) { choose = (choose == 3) ? 1 : choose + 1; mouse_off(&mouse); draw_report_menu(choose); mouse_on(mouse); }
-        if (kbhit()) { key = getch(); if (key == 0x1B) { *flag = 3; return 0; } }
+        else if (mouse_click(14, 340, 54, 410))
+        {
+            choose = (choose == 1) ? 3 : choose - 1;
+            mouse_off(&mouse); draw_report_topbar(choose, hov); draw_audit_card(choose); mouse_on(mouse);
+        }
+        else if (mouse_click(970, 340, 1010, 410))
+        {
+            choose = (choose == 3) ? 1 : choose + 1;
+            mouse_off(&mouse); draw_report_topbar(choose, hov); draw_audit_card(choose); mouse_on(mouse);
+        }
+        else
+        {
+            for (i = 0; i < 3; i++)
+            {
+                int ry = 144 + i * 80;
+                if (mouse_click(392, ry + 6, 422, ry + 30) && wms_reorder_th[i] > 1)
+                {
+                    wms_reorder_th[i]--;
+                    wms_save();
+                    sprintf(thmsg, "%c类补货阈值调整为 <%d", 'A' + i, wms_reorder_th[i]);
+                    wms_log("TH", thmsg);
+                    mouse_off(&mouse); draw_stock_th_card(); draw_audit_card(choose); mouse_on(mouse);
+                }
+                else if (mouse_click(430, ry + 6, 460, ry + 30) && wms_reorder_th[i] < 8)
+                {
+                    wms_reorder_th[i]++;
+                    wms_save();
+                    sprintf(thmsg, "%c类补货阈值调整为 <%d", 'A' + i, wms_reorder_th[i]);
+                    wms_log("TH", thmsg);
+                    mouse_off(&mouse); draw_stock_th_card(); draw_audit_card(choose); mouse_on(mouse);
+                }
+            }
+        }
+        if (kbhit())
+        {
+            key = getch();
+            if (key == 0x1B) { *flag = 3; return 0; }
+            else if (key == 'a' || key == 'A' || key == 75)
+            {
+                choose = (choose == 1) ? 3 : choose - 1;
+                mouse_off(&mouse); draw_report_topbar(choose, hov); draw_audit_card(choose); mouse_on(mouse);
+            }
+            else if (key == 'd' || key == 'D' || key == 77)
+            {
+                choose = (choose == 3) ? 1 : choose + 1;
+                mouse_off(&mouse); draw_report_topbar(choose, hov); draw_audit_card(choose); mouse_on(mouse);
+            }
+        }
         delay(10);
     }
 }

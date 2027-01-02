@@ -5,14 +5,28 @@ static int g_env_hum  = 45;
 static int g_env_init = 0;
 static int g_mon_mode = 0; /* 0=库存视图 1=通行热力图 2=效期预警视图 */
 
+static void draw_mode_tab(int idx, int active, int hov)
+{
+    int x1 = 386 + idx * 88;
+    const char *lbl[3] = {"库存视图", "热力分布", "效期预警"};
+    unsigned int bg = active ? COL_PRIMARY : (hov ? COL_CYAN_SOFT : COL_WHITE);
+    draw_ui_btn(x1, 124, x1 + 82, 158, 3, bg, COL_BORDER);
+    prt_hz16_asc16_size(x1 + 12, 133, 1, 1, (char *)lbl[idx], COL_TEXT_DARK, "HZK\\HZK16");
+}
+
+static void draw_heat_clear_btn(int hov)
+{
+    if (g_mon_mode != 1) return;
+    draw_ui_btn(474, 166, 556, 196, 2, hov ? COL_DANGER_HOV : COL_DANGER_BG, COL_BORDER);
+    prt_hz16_asc16_size(486, 173, 1, 1, "清空热力", COL_TEXT_DARK, "HZK\\HZK16");
+}
+
 static void draw_mode_tabs(int mode)
 {
-    draw_ui_btn(386, 124, 468, 158, 3, mode == 0 ? COL_PRIMARY : COL_WHITE, COL_BORDER);
-    prt_hz16_asc16_size(398, 133, 1, 1, "库存视图", COL_TEXT_DARK, "HZK\\HZK16");
-    draw_ui_btn(474, 124, 556, 158, 3, mode == 1 ? COL_PRIMARY : COL_WHITE, COL_BORDER);
-    prt_hz16_asc16_size(486, 133, 1, 1, "热力分布", COL_TEXT_DARK, "HZK\\HZK16");
-    draw_ui_btn(562, 124, 644, 158, 3, mode == 2 ? COL_PRIMARY : COL_WHITE, COL_BORDER);
-    prt_hz16_asc16_size(574, 133, 1, 1, "效期预警", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_mode_tab(0, mode == 0, 0);
+    draw_mode_tab(1, mode == 1, 0);
+    draw_mode_tab(2, mode == 2, 0);
+    draw_heat_clear_btn(0);
 }
 
 static void draw_heatmap_overlay(void)
@@ -202,7 +216,8 @@ void draw_energy_monitor(ROHEAD *rohp)
 int energy_monitor(int *flag, ROHEAD *rohp)
 {
     int side_hov = -1, cur_mode = 0, cur_id = -1, cur_bay = -1;
-    int new_mode, new_id, new_bay, chg_hov = 0, new_chg, step, c, b;
+    int new_mode, new_id, new_bay, chg_hov = 0, new_chg, tab_hov = -1, new_tab;
+    int hclr_hov = 0, new_hclr, step, c, b;
     RONODE *p;
 
     mouse_off(&mouse);
@@ -215,10 +230,64 @@ int energy_monitor(int *flag, ROHEAD *rohp)
         mouse_show(&mouse);
         update_sidebar_hover(4, &side_hov);
 
+        /* 三视图标签悬停局部刷新 */
+        new_tab = -1;
+        if (MouseIn(386, 124, 468, 158)) new_tab = 0;
+        else if (MouseIn(474, 124, 556, 158)) new_tab = 1;
+        else if (MouseIn(562, 124, 644, 158)) new_tab = 2;
+        if (new_tab != tab_hov)
+        {
+            mouse_off(&mouse);
+            if (tab_hov >= 0) draw_mode_tab(tab_hov, g_mon_mode == tab_hov, 0);
+            if (new_tab >= 0) draw_mode_tab(new_tab, g_mon_mode == new_tab, 1);
+            mouse_on(mouse);
+            tab_hov = new_tab;
+        }
+
+        new_hclr = (g_mon_mode == 1 && MouseIn(474, 166, 556, 196));
+        if (new_hclr != hclr_hov)
+        {
+            mouse_off(&mouse); draw_heat_clear_btn(new_hclr); mouse_on(mouse);
+            hclr_hov = new_hclr;
+        }
+
         /* 三视图切换标签 */
-        if (mouse_click(386, 124, 468, 158)) { g_mon_mode = 0; mouse_off(&mouse); draw_energy_monitor(rohp); mouse_on(mouse); cur_mode = -1; }
-        else if (mouse_click(474, 124, 556, 158)) { g_mon_mode = 1; mouse_off(&mouse); draw_energy_monitor(rohp); mouse_on(mouse); cur_mode = -1; }
-        else if (mouse_click(562, 124, 644, 158)) { g_mon_mode = 2; mouse_off(&mouse); draw_energy_monitor(rohp); mouse_on(mouse); cur_mode = -1; }
+        if (mouse_click(386, 124, 468, 158)) { g_mon_mode = 0; tab_hov = -1; hclr_hov = 0; mouse_off(&mouse); draw_energy_monitor(rohp); mouse_on(mouse); cur_mode = -1; }
+        else if (mouse_click(474, 124, 556, 158)) { g_mon_mode = 1; tab_hov = -1; hclr_hov = 0; mouse_off(&mouse); draw_energy_monitor(rohp); mouse_on(mouse); cur_mode = -1; }
+        else if (mouse_click(562, 124, 644, 158)) { g_mon_mode = 2; tab_hov = -1; hclr_hov = 0; mouse_off(&mouse); draw_energy_monitor(rohp); mouse_on(mouse); cur_mode = -1; }
+        else if (g_mon_mode == 1 && mouse_click(474, 166, 556, 196))
+        {
+            wms_heat_clear();
+            wms_save();
+            wms_log("HEAT", "管理员已清空通道热力分布统计");
+            mouse_off(&mouse);
+            draw_energy_monitor(rohp);
+            draw_toast(684, 622, 996, 660, "通行热力图已清空！", 1);
+            mouse_on(mouse);
+            cur_mode = -1;
+        }
+
+        /* 点击货架格：空闲位快捷补货入库 / 临期位优先出库 */
+        if (g_mon_mode != 1 && cur_mode == 2 && (mouse.key & 1))
+        {
+            WMSBin *b1 = &wms_bins[cur_id][0][cur_bay];
+            WMSBin *b2 = &wms_bins[cur_id][1][cur_bay];
+            mouse_wait_release();
+            if (!b1->occupied && !b2->occupied)
+            {
+                wms_add_order(ORD_IN, cur_id, 1, PRIO_NORM, "监控点击补货");
+                mouse_off(&mouse);
+                draw_toast(684, 622, 996, 660, "已为空位生成 1 件补货工单！", 1);
+                mouse_on(mouse);
+            }
+            else if ((b1->occupied && b1->shelf_life <= 15) || (b2->occupied && b2->shelf_life <= 15))
+            {
+                wms_add_order(ORD_OUT, cur_id, 1, PRIO_HIGH, "临期优先出库");
+                mouse_off(&mouse);
+                draw_toast(684, 622, 996, 660, "已为临期货位生成优先出库单！", 3);
+                mouse_on(mouse);
+            }
+        }
 
         new_mode = 0; new_id = 0; new_bay = 0;
         if (rohp != NULL)

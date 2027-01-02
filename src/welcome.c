@@ -33,21 +33,20 @@ static void draw_welcome_btn(int idx, int hover)
 void draw_welcome(void)
 {
     int i;
-    bar1(0, 0, 1023, 767, COL_BG_LIGHT);
     Readbmp64k(0, 0, "image\\welcome.bmp");
 
     for (i = 0; i < 4; i++)
     {
         draw_welcome_btn(i, 0);
-        delay(35);
+        delay(10);
     }
 
-    /* LanGYou Archive 标志性公告底条 */
+    /* 标志性底部公告条 */
     bar1(0, 724, 1023, 767, COL_CYAN_SOFT);
     Line1(0, 723, 1023, 723, COL_BORDER);
     Line1(0, 724, 1023, 724, COL_BORDER);
     draw_pixel_sailboat_small(22, 738);
-    prt_hz16_asc16_size(52, 739, 1, 1, "公告栏  CKS Warehouse v3.0 智能仓储版 · 默认体验账号: admin / admin · 免登录可游客体验", COL_TEXT_DARK, "HZK\\HZK16");
+    prt_hz16_asc16_size(52, 739, 1, 1, "公告栏  CKS WMS v4.1 智能仓储版 · 默认体验账号: admin / admin · 支持自定义建单与阈值调节", COL_TEXT_DARK, "HZK\\HZK16");
 }
 
 int welcome(int *flag)
@@ -112,7 +111,6 @@ void logout(void)
 {
     int p;
     mouse_off(&mouse);
-    bar1(0, 0, 1023, 767, COL_BG_LIGHT);
     Readbmp64k(0, 0, "image\\goodbye.bmp");
 
     draw_card(262, 626, 762, 712, 3, COL_WHITE, COL_BORDER);

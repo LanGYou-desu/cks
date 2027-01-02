@@ -639,7 +639,7 @@ void draw_sidebar(int active_idx)
     {
         draw_sidebar_item(i, (i == active_idx && i > 0) ? 1 : 0, 0);
     }
-    put_asc16_size(14, 750, 1, 1, "WMS v4.0", COL_TEXT_SUB);
+    put_asc16_size(14, 750, 1, 1, "WMS v4.1", COL_TEXT_SUB);
     Line1(100, 0, 100, 767, COL_BORDER);
     Line1(101, 0, 101, 767, COL_BORDER);
 }

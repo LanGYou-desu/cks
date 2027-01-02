@@ -45,21 +45,18 @@ static void draw_intro_chrome(int page, int hov)
 
 void draw_introduction(void)
 {
-    bar1(0, 0, 1023, 767, COL_BG_LIGHT);
     Readbmp64k(0, 0, "image\\intro1.bmp");
     draw_intro_chrome(1, 0);
 }
 
 void draw_second_introduction(void)
 {
-    bar1(0, 0, 1023, 767, COL_BG_LIGHT);
     Readbmp64k(0, 0, "image\\intro2.bmp");
     draw_intro_chrome(2, 0);
 }
 
 void draw_third_introduction(void)
 {
-    bar1(0, 0, 1023, 767, COL_BG_LIGHT);
     Readbmp64k(0, 0, "image\\intro3.bmp");
     draw_intro_chrome(3, 0);
 }

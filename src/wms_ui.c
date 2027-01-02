@@ -56,7 +56,29 @@ static void draw_order_action_btn(int id, int active)
     }
 }
 
-void draw_wms_order_menu(int sel_idx, int hov)
+static void draw_order_status_bar(void)
+{
+    char buf[128];
+    bar1(102, 58, 1023, 94, COL_CYAN_SOFT);
+    Line1(102, 94, 1023, 94, COL_BORDER);
+    sprintf(buf, "待办:%d单 | 在库:%d/30 | 低库预警:%d类 | 临期(<=15天):%d件 | 策略:%s",
+            wms_pending_orders(), wms_total_stock(),
+            wms_low_stock_alerts(), wms_expiring_count(15),
+            wms_policy_name(wms_policy));
+    prt_hz16_asc16_size(120, 68, 1, 1, buf, COL_TEXT_DARK, "HZK\\HZK16");
+}
+
+static void draw_policy_btns(void)
+{
+    draw_ui_btn(776, 160, 990, 202, 3, wms_policy == POL_NEAREST ? COL_PRIMARY : COL_WHITE, COL_BORDER);
+    prt_hz16_asc16_size(800, 173, 1, 1, "最近空位优先 (省程)", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_ui_btn(776, 212, 990, 254, 3, wms_policy == POL_FIFO ? COL_PRIMARY : COL_WHITE, COL_BORDER);
+    prt_hz16_asc16_size(800, 225, 1, 1, "FIFO 先进先出 (防滞)", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_ui_btn(776, 264, 990, 306, 3, wms_policy == POL_FEFO ? COL_PRIMARY : COL_WHITE, COL_BORDER);
+    prt_hz16_asc16_size(800, 277, 1, 1, "FEFO 先过期出 (冷链)", COL_TEXT_DARK, "HZK\\HZK16");
+}
+
+static void draw_order_table(int sel_idx)
 {
     int list[10], cnt = 0, r, ry, idx;
     char buf[128];
@@ -65,32 +87,7 @@ void draw_wms_order_menu(int sel_idx, int hov)
     unsigned int prio_bg[3];
     prio_bg[0] = COL_BG_LIGHT; prio_bg[1] = COL_CYAN_SOFT; prio_bg[2] = COL_DANGER_BG;
 
-    draw_dotgrid_bg();
-    draw_sidebar(1);
-
-    /* 顶部标题栏 */
-    bar1(102, 0, 1023, 56, COL_WHITE);
-    Line1(102, 56, 1023, 56, COL_BORDER);
-    Line1(102, 57, 1023, 57, COL_BORDER);
-    draw_pixel_sailboat_small(124, 20);
-    puthz(152, 16, "工单调度与策略中心", 24, 24, COL_TEXT_DARK);
-    bar1(152, 51, 300, 56, COL_PRIMARY);
-
-    /* 实时预警状态条 */
-    bar1(102, 58, 1023, 94, COL_CYAN_SOFT);
-    Line1(102, 94, 1023, 94, COL_BORDER);
-    sprintf(buf, "待办:%d单 | 在库:%d/30 | 低库预警:%d类 | 临期(<=15天):%d件 | 策略:%s",
-            wms_pending_orders(), wms_total_stock(),
-            wms_low_stock_alerts(), wms_expiring_count(15),
-            wms_policy_name(wms_policy));
-    prt_hz16_asc16_size(120, 68, 1, 1, buf, COL_TEXT_DARK, "HZK\\HZK16");
-
-    /* 左侧：真实工单队列数据表 */
-    draw_card(120, 110, 742, 744, 3, COL_WHITE, COL_BORDER);
-    bar1(122, 112, 740, 152, COL_CYAN_SOFT);
-    Line1(120, 152, 742, 152, COL_BORDER);
-    prt_hz16_asc16_size(134, 124, 1, 1, "单号   类型   货类    数量  优先级  状态    备注", COL_TEXT_DARK, "HZK\\HZK16");
-
+    bar1(122, 154, 740, 742, COL_WHITE);
     collect_visible_orders(list, &cnt);
     if (cnt == 0)
     {
@@ -101,22 +98,24 @@ void draw_wms_order_menu(int sel_idx, int hov)
         for (r = 0; r < cnt; r++)
         {
             WMSOrder *o;
+            int sel;
+            unsigned int row_bg;
             idx = list[r];
             o = &wms_orders[idx];
             ry = 160 + r * 52;
+            sel = (idx == sel_idx);
+            row_bg = sel ? COL_WARN_BG : (o->status == ORD_DONE ? COL_BG_LIGHT : COL_WHITE);
 
-            bar1(128, ry, 734, ry + 44, (sel_idx == idx) ? COL_WARN_BG : (r % 2 == 0 ? COL_WHITE : COL_BG_LIGHT));
-            bar2(128, ry, 734, ry + 44, (sel_idx == idx) ? COL_BORDER : COL_GRID_LINE);
-
-            /* 优先级色块 */
-            bar1(132, ry + 6, 138, ry + 38,
+            bar1(128, ry, 734, ry + 44, row_bg);
+            bar2(128, ry, 734, ry + 44, sel ? COL_BORDER : COL_BORDER_SOFT);
+            bar1(130, ry + 4, 136, ry + 40,
                  o->priority == PRIO_HIGH ? COL_DANGER : (o->priority == PRIO_NORM ? COL_CYAN : COL_BORDER_SOFT));
 
             sprintf(buf, "#%03d", o->id);
             prt_hz16_asc16_size(144, ry + 14, 1, 1, buf, COL_TEXT_DARK, "HZK\\HZK16");
 
-            bar1(192, ry + 10, 240, ry + 34, o->type == ORD_IN ? COL_SUCCESS_BG : COL_WARN_BG);
-            bar2(192, ry + 10, 240, ry + 34, COL_BORDER);
+            bar1(192, ry + 10, 238, ry + 34, o->type == ORD_IN ? COL_SUCCESS_BG : COL_WARN_BG);
+            bar2(192, ry + 10, 238, ry + 34, COL_BORDER);
             prt_hz16_asc16_size(200, ry + 14, 1, 1, o->type == ORD_IN ? "入库" : "出库", COL_TEXT_DARK, "HZK\\HZK16");
 
             prt_hz16_asc16_size(250, ry + 14, 1, 1, (char *)cat_str[o->category], COL_TEXT_DARK, "HZK\\HZK16");
@@ -131,25 +130,184 @@ void draw_wms_order_menu(int sel_idx, int hov)
             prt_hz16_asc16_size(430, ry + 14, 1, 1,
                                 o->status == ORD_DONE ? "已完成" : "待执行",
                                 o->status == ORD_DONE ? COL_SUCCESS_DARK : COL_CYAN, "HZK\\HZK16");
-
             prt_hz16_asc16_size(492, ry + 14, 1, 1, o->note, COL_TEXT_SUB, "HZK\\HZK16");
         }
     }
-
     prt_hz16_asc16_size(134, 706, 1, 1, "点击任意行选中；执行时将自动按 [紧急 -> 普通 -> 低] 优先级排序调度", COL_TEXT_SUB, "HZK\\HZK16");
+}
+
+/* 交互式自定义工单创建弹窗：支持任选类型/货类/数量/优先级 */
+static void draw_builder_body(int type, int cat, int qty, int prio, int hov)
+{
+    int x1 = 232, y1 = 154, y2 = 612, i;
+    char buf[64];
+    const char *cn[3] = {"A类 电子", "B类 机械", "C类 冷链"};
+    const char *pn[3] = {"低优先", "普通", "紧急"};
+
+    /* 类型 */
+    prt_hz16_asc16_size(x1 + 28, y1 + 78, 1, 1, "工单类型:", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_ui_btn(x1 + 124, y1 + 66, x1 + 318, y1 + 106, 3, type == ORD_IN ? COL_SUCCESS : COL_WHITE, COL_BORDER);
+    prt_hz16_asc16_size(x1 + 178, y1 + 78, 1, 1, "采购入库", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_ui_btn(x1 + 336, y1 + 66, x1 + 530, y1 + 106, 3, type == ORD_OUT ? COL_DANGER_HOV : COL_WHITE, COL_BORDER);
+    prt_hz16_asc16_size(x1 + 390, y1 + 78, 1, 1, "订单出库", COL_TEXT_DARK, "HZK\\HZK16");
+
+    /* 货类（带实时库存显示） */
+    prt_hz16_asc16_size(x1 + 28, y1 + 146, 1, 1, "货物类别:", COL_TEXT_DARK, "HZK\\HZK16");
+    for (i = 0; i < 3; i++)
+    {
+        int bx = x1 + 124 + i * 138;
+        draw_ui_btn(bx, y1 + 128, bx + 128, y1 + 184, 3, cat == i ? COL_PRIMARY : COL_WHITE, COL_BORDER);
+        prt_hz16_asc16_size(bx + 18, y1 + 136, 1, 1, (char *)cn[i], COL_TEXT_DARK, "HZK\\HZK16");
+        sprintf(buf, "存 %d/10", wms_cat_stock(i));
+        prt_hz16_asc16_size(bx + 28, y1 + 158, 1, 1, buf, COL_TEXT_SUB, "HZK\\HZK16");
+    }
+
+    /* 数量 1..5 */
+    prt_hz16_asc16_size(x1 + 28, y1 + 224, 1, 1, "调度数量:", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_ui_btn(x1 + 124, y1 + 210, x1 + 184, y1 + 252, 3, qty > 1 ? COL_CYAN_SOFT : COL_BG_LIGHT, COL_BORDER);
+    put_asc16_size(x1 + 144, y1 + 218, 2, 2, "-", COL_TEXT_DARK);
+    bar1(x1 + 196, y1 + 212, x1 + 292, y1 + 250, COL_BG_LIGHT);
+    bar2(x1 + 196, y1 + 212, x1 + 292, y1 + 250, COL_BORDER);
+    sprintf(buf, "%d 件", qty);
+    prt_hz16_asc16_size(x1 + 224, y1 + 223, 1, 1, buf, COL_TEXT_DARK, "HZK\\HZK16");
+    draw_ui_btn(x1 + 304, y1 + 210, x1 + 364, y1 + 252, 3, qty < 5 ? COL_CYAN_SOFT : COL_BG_LIGHT, COL_BORDER);
+    put_asc16_size(x1 + 324, y1 + 218, 2, 2, "+", COL_TEXT_DARK);
+    prt_hz16_asc16_size(x1 + 380, y1 + 224, 1, 1, "(单次 1-5 件)", COL_TEXT_SUB, "HZK\\HZK16");
+
+    /* 优先级 */
+    prt_hz16_asc16_size(x1 + 28, y1 + 296, 1, 1, "优先级:  ", COL_TEXT_DARK, "HZK\\HZK16");
+    for (i = 0; i < 3; i++)
+    {
+        int bx = x1 + 124 + i * 138;
+        unsigned int col = (prio == i) ? (i == 2 ? COL_DANGER_HOV : (i == 1 ? COL_CYAN_SOFT : COL_PRIMARY)) : COL_WHITE;
+        draw_ui_btn(bx, y1 + 282, bx + 128, y1 + 324, 3, col, COL_BORDER);
+        prt_hz16_asc16_size(bx + 36, y1 + 295, 1, 1, (char *)pn[i], COL_TEXT_DARK, "HZK\\HZK16");
+    }
+
+    /* 底部确认 / 取消 */
+    draw_ui_btn(x1 + 86, y2 - 74, x1 + 266, y2 - 22, 3, hov == 1 ? COL_PRIMARY_HOV : COL_PRIMARY, COL_BORDER);
+    puthz(x1 + 128, y2 - 61, "确认创建", 24, 24, COL_TEXT_DARK);
+    draw_ui_btn(x1 + 296, y2 - 74, x1 + 476, y2 - 22, 3, hov == 2 ? COL_CYAN_SOFT : COL_WHITE, COL_BORDER);
+    puthz(x1 + 362, y2 - 61, "取消", 24, 24, COL_TEXT_DARK);
+}
+
+static int wms_order_dialog(int init_type, int init_prio)
+{
+    int x1 = 232, y1 = 154, x2 = 792, y2 = 612;
+    int type = init_type, cat = 0, qty = 2, prio = init_prio;
+    int hov = 0, new_hov, key, i;
+    char note[20];
+
+    /* 默认选中库存最低（入库）或库存最高（出库）的类别，更贴合实际业务 */
+    if (type == ORD_IN)
+    {
+        int mn = 99;
+        for (i = 0; i < 3; i++) if (wms_cat_stock(i) < mn) { mn = wms_cat_stock(i); cat = i; }
+    }
+    else
+    {
+        int mx = -1;
+        for (i = 0; i < 3; i++) if (wms_cat_stock(i) > mx) { mx = wms_cat_stock(i); cat = i; }
+    }
+
+    mouse_off(&mouse);
+    draw_card(x1, y1, x2, y2, 3, COL_WHITE, COL_BORDER);
+    bar1(x1 + 2, y1 + 2, x2 - 2, y1 + 48, COL_CYAN_SOFT);
+    Line1(x1, y1 + 48, x2, y1 + 48, COL_BORDER);
+    draw_pixel_sailboat_small(x1 + 18, y1 + 16);
+    puthz(x1 + 48, y1 + 12, "新建自定义调度工单", 24, 24, COL_TEXT_DARK);
+    draw_builder_body(type, cat, qty, prio, 0);
+    mouse_on(mouse);
+    mouse_wait_release();
+
+    while (1)
+    {
+        mouse_show(&mouse);
+        new_hov = 0;
+        if (MouseIn(x1 + 86, y2 - 74, x1 + 266, y2 - 22)) new_hov = 1;
+        else if (MouseIn(x1 + 296, y2 - 74, x1 + 476, y2 - 22)) new_hov = 2;
+        if (new_hov != hov)
+        {
+            mouse_off(&mouse);
+            if (hov == 1 || new_hov == 1)
+            {
+                draw_ui_btn(x1 + 86, y2 - 74, x1 + 266, y2 - 22, 3, new_hov == 1 ? COL_PRIMARY_HOV : COL_PRIMARY, COL_BORDER);
+                puthz(x1 + 128, y2 - 61, "确认创建", 24, 24, COL_TEXT_DARK);
+            }
+            if (hov == 2 || new_hov == 2)
+            {
+                draw_ui_btn(x1 + 296, y2 - 74, x1 + 476, y2 - 22, 3, new_hov == 2 ? COL_CYAN_SOFT : COL_WHITE, COL_BORDER);
+                puthz(x1 + 362, y2 - 61, "取消", 24, 24, COL_TEXT_DARK);
+            }
+            mouse_on(mouse);
+            hov = new_hov;
+        }
+
+        if (mouse_click(x1 + 124, y1 + 66, x1 + 318, y1 + 106)) { type = ORD_IN; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 336, y1 + 66, x1 + 530, y1 + 106)) { type = ORD_OUT; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 124, y1 + 128, x1 + 252, y1 + 184)) { cat = 0; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 262, y1 + 128, x1 + 390, y1 + 184)) { cat = 1; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 400, y1 + 128, x1 + 528, y1 + 184)) { cat = 2; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 124, y1 + 210, x1 + 184, y1 + 252) && qty > 1) { qty--; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 304, y1 + 210, x1 + 364, y1 + 252) && qty < 5) { qty++; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 124, y1 + 282, x1 + 252, y1 + 324)) { prio = 0; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 262, y1 + 282, x1 + 390, y1 + 324)) { prio = 1; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 400, y1 + 282, x1 + 528, y1 + 324)) { prio = 2; mouse_off(&mouse); draw_builder_body(type, cat, qty, prio, hov); mouse_on(mouse); }
+        else if (mouse_click(x1 + 86, y2 - 74, x1 + 266, y2 - 22))
+        {
+            if (type == ORD_IN) strcpy(note, prio == PRIO_HIGH ? "加急采购入库" : "自定义入库单");
+            else strcpy(note, prio == PRIO_HIGH ? "客户加急出库" : "自定义出库单");
+            wms_add_order(type, cat, qty, prio, note);
+            wms_log("NEW", note);
+            return 1;
+        }
+        else if (mouse_click(x1 + 296, y2 - 74, x1 + 476, y2 - 22)) return 0;
+
+        if (kbhit())
+        {
+            key = getch();
+            if (key == 0x1B) return 0;
+            if (key == 0x0D)
+            {
+                if (type == ORD_IN) strcpy(note, prio == PRIO_HIGH ? "加急采购入库" : "自定义入库单");
+                else strcpy(note, prio == PRIO_HIGH ? "客户加急出库" : "自定义出库单");
+                wms_add_order(type, cat, qty, prio, note);
+                wms_log("NEW", note);
+                return 1;
+            }
+        }
+        delay(10);
+    }
+}
+
+void draw_wms_order_menu(int sel_idx, int hov)
+{
+    draw_dotgrid_bg();
+    draw_sidebar(1);
+
+    /* 顶部标题栏 */
+    bar1(102, 0, 1023, 56, COL_WHITE);
+    Line1(102, 56, 1023, 56, COL_BORDER);
+    Line1(102, 57, 1023, 57, COL_BORDER);
+    draw_pixel_sailboat_small(124, 20);
+    puthz(152, 16, "工单调度与策略中心", 24, 24, COL_TEXT_DARK);
+    bar1(152, 51, 300, 56, COL_PRIMARY);
+
+    draw_order_status_bar();
+
+    /* 左侧：真实工单队列数据表 */
+    draw_card(120, 110, 742, 744, 3, COL_WHITE, COL_BORDER);
+    bar1(122, 112, 740, 152, COL_CYAN_SOFT);
+    Line1(120, 152, 742, 152, COL_BORDER);
+    prt_hz16_asc16_size(134, 124, 1, 1, "单号   类型   货类    数量  优先级  状态    备注", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_order_table(sel_idx);
 
     /* 右侧：出库策略切换 + 工单操作面板 */
     draw_card(762, 110, 1004, 316, 3, COL_WHITE, COL_BORDER);
     bar1(764, 112, 1002, 148, COL_CYAN_SOFT);
     Line1(762, 148, 1004, 148, COL_BORDER);
     prt_hz16_asc16_size(778, 122, 1, 1, "出入库分配策略", COL_TEXT_DARK, "HZK\\HZK16");
-
-    draw_ui_btn(776, 160, 990, 202, 3, wms_policy == POL_NEAREST ? COL_PRIMARY : COL_WHITE, COL_BORDER);
-    prt_hz16_asc16_size(800, 173, 1, 1, "最近空位优先 (省程)", COL_TEXT_DARK, "HZK\\HZK16");
-    draw_ui_btn(776, 212, 990, 254, 3, wms_policy == POL_FIFO ? COL_PRIMARY : COL_WHITE, COL_BORDER);
-    prt_hz16_asc16_size(800, 225, 1, 1, "FIFO 先进先出 (防滞)", COL_TEXT_DARK, "HZK\\HZK16");
-    draw_ui_btn(776, 264, 990, 306, 3, wms_policy == POL_FEFO ? COL_PRIMARY : COL_WHITE, COL_BORDER);
-    prt_hz16_asc16_size(800, 277, 1, 1, "FEFO 先过期出 (冷链)", COL_TEXT_DARK, "HZK\\HZK16");
+    draw_policy_btns();
 
     /* 快捷工单生成 */
     draw_card(762, 332, 1004, 744, 3, COL_WHITE, COL_BORDER);
@@ -164,7 +322,6 @@ void draw_wms_order_menu(int sel_idx, int hov)
     draw_order_action_btn(6, hov == 6);
     draw_order_action_btn(7, hov == 7);
     draw_order_action_btn(4, hov == 4);
-    (void)buf;
 }
 
 static void execute_order_queue(ROHEAD *rohp, SHHEAD *shhp, int *item)
@@ -286,7 +443,7 @@ int wms_order_menu(int *flag, int *item, ROHEAD *rohp, SHHEAD *shhp)
             hov = new_hov;
         }
 
-        /* 选中工单行 */
+        /* 选中工单行（局部无闪烁刷新） */
         collect_visible_orders(list, &cnt);
         for (r = 0; r < cnt; r++)
         {
@@ -294,38 +451,36 @@ int wms_order_menu(int *flag, int *item, ROHEAD *rohp, SHHEAD *shhp)
             if (mouse_click(128, ry, 734, ry + 44))
             {
                 sel_idx = list[r];
-                mouse_off(&mouse); draw_wms_order_menu(sel_idx, hov); mouse_on(mouse);
+                mouse_off(&mouse); draw_order_table(sel_idx); mouse_on(mouse);
             }
         }
 
-        /* 切换策略 */
+        /* 切换策略（局部刷新策略卡 + 状态条） */
         if (mouse_click(776, 160, 990, 202))
         {
             wms_policy = POL_NEAREST; wms_save(); wms_log("POL", "切换为最近空位优先");
-            mouse_off(&mouse); draw_wms_order_menu(sel_idx, hov); mouse_on(mouse);
+            mouse_off(&mouse); draw_policy_btns(); draw_order_status_bar(); mouse_on(mouse);
         }
         else if (mouse_click(776, 212, 990, 254))
         {
             wms_policy = POL_FIFO; wms_save(); wms_log("POL", "切换为FIFO先进先出");
-            mouse_off(&mouse); draw_wms_order_menu(sel_idx, hov); mouse_on(mouse);
+            mouse_off(&mouse); draw_policy_btns(); draw_order_status_bar(); mouse_on(mouse);
         }
         else if (mouse_click(776, 264, 990, 306))
         {
             wms_policy = POL_FEFO; wms_save(); wms_log("POL", "切换为FEFO先过期出");
-            mouse_off(&mouse); draw_wms_order_menu(sel_idx, hov); mouse_on(mouse);
+            mouse_off(&mouse); draw_policy_btns(); draw_order_status_bar(); mouse_on(mouse);
         }
-        /* + 入库单 */
+        /* + 自定义入库工单弹窗 */
         else if (mouse_click(776, 382, 990, 424))
         {
-            int c = rand() % 3;
-            wms_add_order(ORD_IN, c, 2, PRIO_NORM, "常规采购入库");
+            wms_order_dialog(ORD_IN, PRIO_NORM);
             mouse_off(&mouse); draw_wms_order_menu(sel_idx, hov); mouse_on(mouse);
         }
-        /* + 紧急出库 */
+        /* + 自定义出库工单弹窗 */
         else if (mouse_click(776, 434, 990, 476))
         {
-            int c = rand() % 3;
-            wms_add_order(ORD_OUT, c, 2, PRIO_HIGH, "客户加急出库");
+            wms_order_dialog(ORD_OUT, PRIO_HIGH);
             mouse_off(&mouse); draw_wms_order_menu(sel_idx, hov); mouse_on(mouse);
         }
         /* + 智能补货（自动检测低于阈值的货架并生成高优先级补货单） */

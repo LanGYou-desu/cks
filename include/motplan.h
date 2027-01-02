@@ -36,6 +36,7 @@ void handleCharging(Robot* robot);
 void mainLoop(int robonum);
 void mainLoopEx(int robonum, int *aborted, int *step_delay_ms, int done_cnt, int total_cnt, int is_out);
 void draw_planned_paths(Robot *robot);
+long motplan_measure_bfs(int sx, int sy, int tx, int ty, int *out_turns);
 void all_reach(void);
 int allRobotsReached(void);
 float distance(int x1, int y1, int x2, int y2);

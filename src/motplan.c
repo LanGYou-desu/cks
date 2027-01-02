@@ -148,6 +148,25 @@ static int plan_bfs_path(int rslot, int sx, int sy, int tx, int ty, int avoid_id
     return 1;
 }
 
+/* 实测 64x48 BFS 路径总像素里程与拐弯数（供算法对比实验室调用） */
+long motplan_measure_bfs(int sx, int sy, int tx, int ty, int *out_turns)
+{
+    int k, px, py;
+    long total = 0L;
+    if (!grid_ready) build_nav_grid();
+    plan_bfs_path(0, sx, sy, tx, ty, 0);
+    px = sx; py = sy;
+    for (k = 0; k < wp_len[0]; k++)
+    {
+        total += (long)abs(wp_x[0][k] - px) + (long)abs(wp_y[0][k] - py);
+        px = wp_x[0][k];
+        py = wp_y[0][k];
+    }
+    if (out_turns != NULL)
+        *out_turns = (wp_len[0] > 1) ? (wp_len[0] - 1) : 1;
+    return total;
+}
+
 /* 拓展功能：在地图上预览规划出的最短路径拐点 */
 void draw_planned_paths(Robot *robot)
 {
@@ -264,10 +283,19 @@ int shouldTeleport(Robot* r)
     return dist_sq(r->x, r->y, r->tx, r->ty) <= reach_sq;
 }
 
+static float cargo_power_scale(int cargo_type)
+{
+    /* 空载 1.0x | A类(12kg) 1.25x | B类(24kg) 1.60x | C类(18kg) 1.40x */
+    if (cargo_type == 1) return 1.25f;
+    if (cargo_type == 2) return 1.60f;
+    if (cargo_type == 3) return 1.40f;
+    return 1.00f;
+}
+
 void moveTowards(Robot* robot, float dx, float dy)
 {
     int slot = robot->id - 1, nx, ny, try_x, try_y;
-    float dist, step;
+    float dist, step, pcost = STEP_POWER * cargo_power_scale(robot->cargo_type);
     if (slot < 0 || slot >= MAX_ROBOTS) slot = 0;
 
     {
@@ -295,7 +323,7 @@ void moveTowards(Robot* robot, float dx, float dy)
     {
         robot->x = nx; robot->y = ny;
         sim_total_dist += (long)step;
-        robot->battery -= STEP_POWER;
+        robot->battery -= pcost;
         if (robot->battery < 5.0f) robot->battery = 5.0f;
         robot->same_pos_count = 0;
         return;
@@ -307,7 +335,8 @@ void moveTowards(Robot* robot, float dx, float dy)
     {
         robot->x = try_x; robot->y = try_y;
         sim_total_dist += (long)step;
-        robot->battery -= STEP_POWER;
+        robot->battery -= pcost;
+        if (robot->battery < 5.0f) robot->battery = 5.0f;
         robot->same_pos_count++;
         if (robot->same_pos_count >= 5)
         {
@@ -324,7 +353,8 @@ void moveTowards(Robot* robot, float dx, float dy)
     {
         robot->x = nx; robot->y = ny;
         sim_total_dist += (long)step;
-        robot->battery -= STEP_POWER;
+        robot->battery -= pcost;
+        if (robot->battery < 5.0f) robot->battery = 5.0f;
         robot->same_pos_count = 0;
     }
 }
@@ -369,11 +399,29 @@ void handleCharging(Robot* robot)
     }
 }
 
-static void draw_sim_hud(int done_cnt, int total_cnt, int is_out, int paused)
+static int hud_last_done = -1, hud_last_tot = -1, hud_last_out = -1;
+static int hud_last_pause = -1, hud_last_spd = -1, hud_last_bhash = -1;
+
+static void draw_sim_hud_force(int done_cnt, int total_cnt, int is_out, int paused, int force)
 {
     char buf[48];
     Robot *r;
-    int idx = 0;
+    int idx = 0, bhash = 0;
+
+    r = robotlist;
+    while (r != NULL)
+    {
+        bhash = bhash * 131 + (int)r->battery * 4 + r->state;
+        r = r->next;
+    }
+    if (!force && done_cnt == hud_last_done && total_cnt == hud_last_tot &&
+        is_out == hud_last_out && paused == hud_last_pause &&
+        sim_speed_level == hud_last_spd && bhash == hud_last_bhash)
+        return;
+
+    hud_last_done = done_cnt; hud_last_tot = total_cnt;
+    hud_last_out = is_out; hud_last_pause = paused;
+    hud_last_spd = sim_speed_level; hud_last_bhash = bhash;
 
     draw_card(112, 8, 366, 98, 3, COL_WHITE, COL_BORDER);
     bar1(114, 10, 364, 34, paused ? COL_WARN : COL_CYAN_SOFT);
@@ -416,7 +464,7 @@ void mainLoopEx(int robonum, int *aborted, int *step_delay_ms, int done_cnt, int
     for (i = 0; i < MAX_ROBOTS; i++)
     { wp_len[i] = 0; wp_idx[i] = 0; wp_tx[i] = -1; wp_ty[i] = -1; }
 
-    draw_sim_hud(done_cnt, total_cnt, is_out, 0);
+    draw_sim_hud_force(done_cnt, total_cnt, is_out, 0, 1);
 
     while (steps++ < MAX_STEPS && !allRobotsReached())
     {
@@ -430,13 +478,13 @@ void mainLoopEx(int robonum, int *aborted, int *step_delay_ms, int done_cnt, int
             else if (key == ' ')
             {
                 paused = !paused;
-                draw_sim_hud(done_cnt, total_cnt, is_out, paused);
+                draw_sim_hud_force(done_cnt, total_cnt, is_out, paused, 1);
                 while (paused)
                 {
                     if (kbhit())
                     {
                         key = getch();
-                        if (key == ' ') { paused = 0; draw_sim_hud(done_cnt, total_cnt, is_out, 0); }
+                        if (key == ' ') { paused = 0; draw_sim_hud_force(done_cnt, total_cnt, is_out, 0, 0); }
                         else if (key == 0x1B) { paused = 0; if (aborted != NULL) *aborted = 1; break; }
                     }
                     delay(20);
@@ -481,7 +529,7 @@ void mainLoopEx(int robonum, int *aborted, int *step_delay_ms, int done_cnt, int
             current = current->next;
         }
 
-        if ((steps & 15) == 0) draw_sim_hud(done_cnt, total_cnt, is_out, 0);
+        if ((steps & 15) == 0) draw_sim_hud_force(done_cnt, total_cnt, is_out, 0, 0);
 
         if (reached_count >= robonum) { all_reach(); break; }
         if (!any_moved && ++idle_steps > IDLE_LIMIT)
@@ -501,7 +549,7 @@ void mainLoopEx(int robonum, int *aborted, int *step_delay_ms, int done_cnt, int
         }
         delay(frame_delay);
     }
-    draw_sim_hud(done_cnt, total_cnt, is_out, 0);
+    draw_sim_hud_force(done_cnt, total_cnt, is_out, 0, 0);
 }
 
 void mainLoop(int robonum)
